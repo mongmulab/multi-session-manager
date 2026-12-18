@@ -5,7 +5,7 @@ using MultiSessionManager.Sessions;
 namespace MultiSessionManager.Agents;
 
 /// <summary>
-/// Antigravity CLI(<c>agy</c>, Gemini 기반) 어댑터.
+/// Antigravity CLI(<c>agy</c>) 어댑터. Gemini CLI(<c>gemini</c>)와 다른 프로그램이다.
 /// agy 는 새 대화의 ID 를 미리 받지 않는다. Codex 처럼 그냥 띄운 뒤, agy 가 남긴 대화 파일
 /// (<c>~/.gemini/antigravity-cli/conversations/&lt;ID&gt;.db</c>)에서 띄운 뒤에 생기고 같은 폴더에서 시작한 것을 찾아 묶는다.
 /// 묶은 뒤에는 <c>agy --conversation &lt;ID&gt;</c> 로 이어 간다.
