@@ -12,6 +12,7 @@ using Microsoft.Web.WebView2.Core;
 using Microsoft.Win32;
 using MultiSessionManager.Agents;
 using MultiSessionManager.Localization;
+using MultiSessionManager.Palette;
 using MultiSessionManager.Sessions;
 using MultiSessionManager.Terminal;
 
@@ -96,6 +97,9 @@ public partial class MainWindow : Window
         Loaded += OnLoaded;
         Closing += OnClosing;
         Activated += (_, _) => ClearAttention();
+        Deactivated += (_, _) => HideToast();
+        LocationChanged += (_, _) => HideToast();
+        SizeChanged += (_, _) => HideToast();
         VersionText.Text = AppVersion;
         UpdateButtons();
         UpdateSummary();
@@ -160,6 +164,7 @@ public partial class MainWindow : Window
         _bridge.Command += name =>
         {
             if (name == "new") OnNewSession(null, null);
+            else if (name == "palette") OpenPalette();
             else if (name.StartsWith("layout") && int.TryParse(name[6..], out var mode)) SetLayoutMode(mode);
         };
         _bridge.RatiosChanged += (col, row) =>
@@ -235,11 +240,176 @@ public partial class MainWindow : Window
             session.NeedsAttention = true;
             // 다른 창에서 일하는 중이면 작업 표시줄 단추로 알린다.
             NativeWindow.FlashUntilFocused(this);
+            // 이 창을 보고 있는데 다른 세션이 확인을 기다리면 터미널 귀퉁이에 알린다. 다른 앱 위에는 띄우지 않는다.
+            if (IsActive && activity is AgentActivity.NeedsInput or AgentActivity.Failed)
+                ShowToast(session, activity);
         }
         UpdateFocusStatus();
     }
 
     private bool IsWatching(Session session) => IsActive && Layout.FocusedSessionId == session.Id;
+
+    // ── 알림(토스트) ──────────────────────────────────────────────
+
+    private Session? _toastSession;
+    private System.Windows.Threading.DispatcherTimer? _toastTimer;
+
+    private void ShowToast(Session session, AgentActivity activity)
+    {
+        _toastSession = session;
+        var brush = (Brush)FindResource(activity == AgentActivity.Failed ? "FailedBrush" : "NeedsInputBrush");
+        ToastDot.Fill = brush;
+        ((Border)Toast.Child).BorderBrush = brush;
+        ToastTitle.Text = session.Title;
+        ToastBody.Text = Loc.T(activity == AgentActivity.Failed ? "toast.failed" : "toast.needsInput");
+        // 터미널 오른쪽 아래. 창을 옮기거나 크기를 바꾸면 닫는다(Popup 은 따라오지 않는다).
+        Toast.HorizontalOffset = Math.Max(0, Web.ActualWidth - 320 - 16);
+        Toast.VerticalOffset = Math.Max(0, Web.ActualHeight - 84);
+        Toast.IsOpen = true;
+        _toastTimer ??= new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
+        _toastTimer.Tick -= OnToastTimeout;
+        _toastTimer.Tick += OnToastTimeout;
+        _toastTimer.Stop();
+        _toastTimer.Start();
+        AppLog.Info($"알림 {session.Title} {activity}");
+    }
+
+    private void OnToastTimeout(object? sender, EventArgs e) => HideToast();
+
+    private void HideToast()
+    {
+        _toastTimer?.Stop();
+        Toast.IsOpen = false;
+        _toastSession = null;
+    }
+
+    private void OnToastClick(object sender, MouseButtonEventArgs e)
+    {
+        var session = _toastSession;
+        HideToast();
+        if (session is not null && _manager?.Sessions.Contains(session) == true)
+            GoTo(session);
+    }
+
+    private void OnToastClose(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        HideToast();
+    }
+
+    /// <summary>세션을 칸에 띄우고 그 칸으로 포커스를 옮긴다. 찾기에 걸러져 안 보이면 찾기를 지운다.</summary>
+    private void GoTo(Session session)
+    {
+        if (!SessionList.Items.Contains(session)) SearchBox.Text = "";
+        SessionList.SelectedItem = session;
+        SessionList.ScrollIntoView(session);
+        Layout.Show(session.Id);
+        PushLayout();
+        session.NeedsAttention = false;
+        Web.Focus();
+    }
+
+    // ── 세션 찾기 ───────────────────────────────────────────────
+
+    internal static bool MatchesSearch(Session session, string query) =>
+        PaletteFilter.Score(query, session.Title, session.WorkingDirectory, session.AgentLabel, session.StatusText) >= 0;
+
+    private void OnSearchChanged(object sender, TextChangedEventArgs e)
+    {
+        var query = SearchBox.Text.Trim();
+        SearchPlaceholder.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        SearchClear.Visibility = SearchBox.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (_manager is null) return;
+        var view = System.Windows.Data.CollectionViewSource.GetDefaultView(_manager.Sessions);
+        view.Filter = query.Length == 0 ? null : o => o is Session s && MatchesSearch(s, query);
+        NoMatch.Visibility = query.Length > 0 && view.IsEmpty ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnSearchClear(object sender, RoutedEventArgs e)
+    {
+        SearchBox.Text = "";
+        SearchBox.Focus();
+    }
+
+    private void OnSearchKeyDown(object sender, KeyEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case Key.Escape:
+                SearchBox.Text = "";
+                SessionList.Focus();
+                e.Handled = true;
+                break;
+            case Key.Down when SessionList.Items.Count > 0:
+                SessionList.SelectedIndex = Math.Max(0, SessionList.SelectedIndex);
+                (SessionList.ItemContainerGenerator.ContainerFromIndex(SessionList.SelectedIndex) as UIElement)?.Focus();
+                e.Handled = true;
+                break;
+            case Key.Enter when SessionList.Items.Count > 0:
+                GoTo((Session)SessionList.Items[0]);
+                e.Handled = true;
+                break;
+        }
+    }
+
+    // ── 명령 팔레트 ─────────────────────────────────────────────
+
+    private CommandPalette? _palette;
+
+    private void OpenPalette()
+    {
+        if (_manager is null || _palette is not null) return;
+        var palette = new CommandPalette(BuildPaletteItems()) { Owner = this, WindowStartupLocation = WindowStartupLocation.Manual };
+        // 창 위쪽 가운데. 최대화 상태에서도 맞도록 화면 좌표에서 계산한다.
+        var source = PresentationSource.FromVisual(this);
+        var topLeft = PointToScreen(new Point(0, 0));
+        if (source?.CompositionTarget is { } target) topLeft = target.TransformFromDevice.Transform(topLeft);
+        palette.Left = topLeft.X + Math.Max(0, (ActualWidth - palette.Width) / 2);
+        palette.Top = topLeft.Y + 48;
+        palette.Closed += (_, _) =>
+        {
+            _palette = null;
+            if (palette.Chosen is { } chosen)
+                Dispatcher.BeginInvoke(chosen.Run);
+        };
+        _palette = palette;
+        palette.Show();
+        palette.Activate();
+        AppLog.Info("명령 팔레트 열기");
+    }
+
+    private List<PaletteItem> BuildPaletteItems()
+    {
+        var items = new List<PaletteItem>();
+        foreach (var s in _manager!.Sessions)
+            items.Add(new PaletteItem("\uE756", s.Title, $"{s.AgentLabel} · {s.StatusText} · {s.WorkingDirectory}", "", "", () => GoTo(s)));
+
+        var kinds = _router.Kinds;
+        foreach (var kind in kinds)
+            items.Add(new PaletteItem("\uE710", Loc.F("palette.newSession", AgentRouter.DisplayName(kind)), "", kinds.Count == 1 ? "Ctrl+Shift+T" : "",
+                "new session " + kind, () => NewSession(kind)));
+
+        if (Selected is { } cur)
+        {
+            if (!cur.IsBusy)
+                items.Add(new PaletteItem("\uE768", Loc.F("palette.restart", cur.Title), "", "", "restart start", () => OnRestart(this, new RoutedEventArgs())));
+            if (cur.IsBusy)
+                items.Add(new PaletteItem("\uE71A", Loc.F("palette.stop", cur.Title), "", "", "stop", () => OnStop(this, new RoutedEventArgs())));
+            items.Add(new PaletteItem("\uE70F", Loc.F("palette.rename", cur.Title), "", "F2", "rename", () => OnRename(null, null)));
+            items.Add(new PaletteItem("\uE838", Loc.F("palette.openFolder", cur.Title), cur.WorkingDirectory, "", "open folder explorer", () => OnOpenFolder(this, new RoutedEventArgs())));
+            items.Add(new PaletteItem("\uE711", Loc.F("palette.close", cur.Title), "", "Del", "close remove", () => OnClose(this, new RoutedEventArgs())));
+        }
+        foreach (var mode in PaneLayout.SupportedModes)
+            items.Add(new PaletteItem("\uE80A", Loc.T($"layout{mode}.tip").Split(" (")[0], "", $"Ctrl+Alt+{mode}", $"layout pane split {mode}", () => SetLayoutMode(mode)));
+        items.Add(new PaletteItem("\uE721", Loc.T("search.name"), "", "Ctrl+F", "search find filter", () => { SearchBox.Focus(); SearchBox.SelectAll(); }));
+        items.Add(new PaletteItem("\uE713", Loc.T("appmenu.settings").TrimEnd('…'), "", "Ctrl+,", "settings options", OpenSettings));
+        items.Add(new PaletteItem("\uE9D9", Loc.T("appmenu.environment").TrimEnd('…'), "", "", "environment check cli", () => ShowEnvironment(welcome: false)));
+        items.Add(new PaletteItem("\uED15", Loc.T("appmenu.feedback").TrimEnd('…'), "", "", "feedback bug issue", OpenFeedback));
+        items.Add(new PaletteItem("\uE838", Loc.T("appmenu.logs"), "", "", "logs", OpenLogsFolder));
+        items.Add(new PaletteItem("\uE897", Loc.T("appmenu.guide"), "", "", "guide help readme",
+            () => Process.Start(new ProcessStartInfo(FeedbackReport.RepoUrl + "#readme") { UseShellExecute = true })));
+        return items;
+    }
 
     private void ClearAttention()
     {
@@ -429,6 +599,7 @@ public partial class MainWindow : Window
     {
         Layout.FocusSlot(slot);
         PushLayout();
+        if (_toastSession is not null && Layout.FocusedSessionId == _toastSession.Id) HideToast();
     }
 
     private void OnLayoutButton(object sender, RoutedEventArgs e)
@@ -508,6 +679,20 @@ public partial class MainWindow : Window
         if (e.Key == Key.OemComma && mods == ModifierKeys.Control)
         {
             OpenSettings();
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.P && mods == (ModifierKeys.Control | ModifierKeys.Shift))
+        {
+            OpenPalette();
+            e.Handled = true;
+            return;
+        }
+        // 터미널에 포커스가 있으면 이 키는 여기까지 오지 않는다(셸의 Ctrl+F 를 빼앗지 않는다).
+        if (e.Key == Key.F && mods == ModifierKeys.Control && _manager is not null)
+        {
+            SearchBox.Focus();
+            SearchBox.SelectAll();
             e.Handled = true;
             return;
         }
@@ -670,12 +855,20 @@ public partial class MainWindow : Window
         menu.Items.Add(new Separator());
         menu.Items.Add(MenuEntry(Loc.T("appmenu.guide"), "\uE897", true,
             (_, _) => Process.Start(new ProcessStartInfo(FeedbackReport.RepoUrl + "#readme") { UseShellExecute = true })));
-        menu.Items.Add(MenuEntry(Loc.T("appmenu.logs"), "\uE838", true, (_, _) =>
-        {
-            Directory.CreateDirectory(AppLog.Directory);
-            OpenInExplorer(AppLog.Directory);
-        }));
+        menu.Items.Add(MenuEntry(Loc.T("appmenu.logs"), "\uE838", true, (_, _) => OpenLogsFolder()));
+        menu.Items.Add(new Separator());
+        // 메뉴가 다 닫힌 뒤에 연다. 닫히는 메뉴가 포커스를 돌려주며 팔레트를 비활성으로 만들지 않게.
+        var palette = MenuEntry(Loc.T("appmenu.palette"), "\uE8A7", true,
+            (_, _) => Dispatcher.BeginInvoke(OpenPalette, System.Windows.Threading.DispatcherPriority.ApplicationIdle));
+        palette.InputGestureText = "Ctrl+Shift+P";
+        menu.Items.Add(palette);
         menu.IsOpen = true;
+    }
+
+    private void OpenLogsFolder()
+    {
+        Directory.CreateDirectory(AppLog.Directory);
+        OpenInExplorer(AppLog.Directory);
     }
 
     private void ShowEnvironment(bool welcome)

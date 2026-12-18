@@ -48,6 +48,9 @@ public sealed class Session : INotifyPropertyChanged
     /// <summary>목록에 붙이는 CLI 이름(Claude · Codex · Gemini).</summary>
     public string AgentLabel => AgentRouter.ShortName(Record.Agent);
 
+    // 화면 읽기 프로그램이 목록 항목 이름으로 읽는 값. 없으면 형식 이름(MultiSessionManager.Sessions.Session)을 읽는다.
+    public override string ToString() => $"{Title} · {AgentLabel} · {StatusText}";
+
     public SessionStatus Status
     {
         get => _status;

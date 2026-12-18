@@ -43,6 +43,18 @@
                         Click="OnNewSession" ToolTip="{l:T new.tip}" AutomationProperties.Name="{l:T new.name}" />
             </Grid>
 
+            <!-- 세션 찾기: 이름·폴더·CLI·상태로 거른다. 한글 초성도 된다. -->
+            <Grid x:Name="SearchPanel" DockPanel.Dock="Top" Margin="12,0,10,6">
+                <TextBox x:Name="SearchBox" Padding="22,3,22,3" TextChanged="OnSearchChanged" PreviewKeyDown="OnSearchKeyDown"
+                         AutomationProperties.Name="{l:T search.name}" ToolTip="{l:T search.tip}" />
+                <TextBlock Text="&#xE721;" FontFamily="{StaticResource IconFont}" FontSize="11" Foreground="{StaticResource MutedTextBrush}"
+                           Margin="7,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" />
+                <TextBlock x:Name="SearchPlaceholder" Text="{l:T search.placeholder}" Foreground="{StaticResource MutedTextBrush}" FontSize="12"
+                           Margin="25,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" />
+                <Button x:Name="SearchClear" Style="{StaticResource IconButton}" Width="20" Height="20" FontSize="9" HorizontalAlignment="Right" Margin="0,0,2,0"
+                        Content="&#xE711;" Click="OnSearchClear" Visibility="Collapsed" AutomationProperties.Name="{l:T search.clear}" />
+            </Grid>
+
             <!-- 아래: 고른 세션 다루기 · 화면 나누기 -->
             <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="10,8">
                 <Grid>
@@ -147,12 +159,33 @@
                                TextWrapping="Wrap" TextAlignment="Center" />
                     <Button Style="{StaticResource PrimaryButton}" Content="{l:T empty.button}" Margin="0,14,0,0" HorizontalAlignment="Center" Click="OnNewSession" />
                 </StackPanel>
+
+                <!-- 찾기 결과가 없을 때 -->
+                <TextBlock x:Name="NoMatch" Text="{l:T search.none}" Foreground="{StaticResource SubtleTextBrush}" FontSize="12"
+                           HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,24,0,0" Visibility="Collapsed" />
             </Grid>
         </DockPanel>
 
         <GridSplitter Grid.Column="1" Width="1" HorizontalAlignment="Stretch" Background="{StaticResource BorderBrush}" />
 
         <wv2:WebView2 x:Name="Web" Grid.Column="2" DefaultBackgroundColor="#181818" />
+
+        <!-- 보고 있지 않은 세션이 확인을 기다리면 터미널 오른쪽 아래에 잠깐 띄운다. WebView2 위에 그리려면 Popup(별도 창)이어야 한다. -->
+        <Popup x:Name="Toast" PlacementTarget="{Binding ElementName=Web}" Placement="Relative" AllowsTransparency="True" StaysOpen="True"
+               PopupAnimation="Fade" Focusable="False">
+            <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource NeedsInputBrush}" BorderThickness="1" CornerRadius="6"
+                    Padding="12,9" Width="320" Cursor="Hand" MouseLeftButtonUp="OnToastClick">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="20" Height="20" FontSize="9" VerticalAlignment="Top"
+                            Content="&#xE711;" Click="OnToastClose" AutomationProperties.Name="{l:T common.close}" />
+                    <Ellipse x:Name="ToastDot" DockPanel.Dock="Left" Width="8" Height="8" Margin="0,5,10,0" VerticalAlignment="Top" Fill="{StaticResource NeedsInputBrush}" />
+                    <StackPanel>
+                        <TextBlock x:Name="ToastTitle" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="ToastBody" Foreground="{StaticResource SubtleTextBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+        </Popup>
 
         <!-- 상태줄: 왼쪽은 보고 있는 세션, 오른쪽은 상태별 세션 수 -->
         <Border Grid.Row="1" Grid.ColumnSpan="3" Background="{StaticResource WindowBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="12,4">
