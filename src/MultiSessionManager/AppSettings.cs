@@ -1,0 +1,57 @@
+using System.Text.Json;
+
+namespace MultiSessionManager;
+
+/// <summary>
+/// 앱 설정. %LOCALAPPDATA%\MultiSessionManager\settings.json (MSM_SETTINGS_FILE 이 있으면 그 파일).
+/// 세션 목록(sessions.json)과는 따로 둔다. 목록은 옮겨 다닐 수 있지만 설정은 이 PC 에 붙는다.
+/// 파일이 없거나 깨져 있으면 기본값으로 뜬다. 설정 때문에 앱이 안 뜨는 일은 없게 한다.
+/// </summary>
+public sealed class AppSettings
+{
+    /// <summary>auto · ko · en</summary>
+    public string Language { get; set; } = Localization.Loc.Auto;
+
+    /// <summary>비어 있으면 PATH 에서 claude 를 찾는다.</summary>
+    public string? ClaudePath { get; set; }
+
+    /// <summary>첫 실행 안내(환경 점검)를 한 번 보여 줬는지.</summary>
+    public bool WelcomeShown { get; set; }
+
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+
+    public static string DefaultFile =>
+        Environment.GetEnvironmentVariable("MSM_SETTINGS_FILE") is { Length: > 0 } file
+            ? file
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MultiSessionManager", "settings.json");
+
+    public static AppSettings Load(string file)
+    {
+        try
+        {
+            if (!File.Exists(file)) return new AppSettings();
+            return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(file)) ?? new AppSettings();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            AppLog.Error($"설정 파일을 읽지 못해 기본값으로 뜹니다 {file}", ex);
+            return new AppSettings();
+        }
+    }
+
+    /// <summary>임시 파일에 쓴 뒤 바꿔 끼운다. 쓰다 끊겨도 앞 설정이 남는다.</summary>
+    public void Save(string file)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        var temp = file + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(this, Json));
+        File.Move(temp, file, overwrite: true);
+    }
+
+    /// <summary>경로 설정이 비어 있으면 null. 앞뒤 공백·따옴표는 떼어 낸다(탐색기에서 "경로 복사" 하면 따옴표가 붙는다).</summary>
+    public static string? NormalizePath(string? path)
+    {
+        var trimmed = path?.Trim().Trim('"').Trim();
+        return string.IsNullOrEmpty(trimmed) ? null : trimmed;
+    }
+}

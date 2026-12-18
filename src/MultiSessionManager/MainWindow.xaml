@@ -1,21 +1,22 @@
 ﻿<Window x:Class="MultiSessionManager.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l="clr-namespace:MultiSessionManager.Localization"
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
-        Title="AI CLI 멀티 세션 매니저" Height="760" Width="1280" MinWidth="720" MinHeight="420"
+        Title="{l:T app.title}" Height="760" Width="1280" MinWidth="720" MinHeight="420"
         Background="{StaticResource WindowBrush}" Foreground="{StaticResource TextBrush}"
         FontFamily="{StaticResource UiFont}" FontSize="13" Icon="{StaticResource AppIcon}"
         PreviewKeyDown="OnWindowKeyDown">
     <Window.Resources>
         <!-- 목록 항목과 ⋯ 버튼이 같이 쓰는 메뉴 -->
         <ContextMenu x:Key="SessionMenu">
-            <MenuItem Header="다시 시작" Click="OnRestart" Icon="&#xE768;" />
-            <MenuItem Header="중지" Click="OnStop" Icon="&#xE71A;" />
+            <MenuItem Header="{l:T menu.restart}" Click="OnRestart" Icon="&#xE768;" />
+            <MenuItem Header="{l:T menu.stop}" Click="OnStop" Icon="&#xE71A;" />
             <Separator />
-            <MenuItem Header="이름 변경" Click="OnRename" Icon="&#xE70F;" InputGestureText="F2" />
-            <MenuItem Header="폴더 열기" Click="OnOpenFolder" Icon="&#xE838;" />
+            <MenuItem Header="{l:T menu.rename}" Click="OnRename" Icon="&#xE70F;" InputGestureText="F2" />
+            <MenuItem Header="{l:T menu.openFolder}" Click="OnOpenFolder" Icon="&#xE838;" />
             <Separator />
-            <MenuItem Header="목록에서 닫기" Click="OnClose" Icon="&#xE711;" InputGestureText="Del" />
+            <MenuItem Header="{l:T menu.close}" Click="OnClose" Icon="&#xE711;" InputGestureText="Del" />
         </ContextMenu>
     </Window.Resources>
     <Grid>
@@ -33,13 +34,13 @@
         <DockPanel Grid.Column="0" Background="{StaticResource SidebarBrush}">
             <Grid DockPanel.Dock="Top" Margin="16,12,8,6">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="세션" FontSize="13" FontWeight="SemiBold" />
+                    <TextBlock Text="{l:T list.header}" FontSize="13" FontWeight="SemiBold" />
                     <Border Margin="8,0,0,0" Padding="7,1" CornerRadius="8" Background="#2D2D2D" VerticalAlignment="Center">
                         <TextBlock x:Name="SessionCount" Text="0" FontSize="11" Foreground="{StaticResource SubtleTextBrush}" />
                     </Border>
                 </StackPanel>
                 <Button x:Name="NewButton" Style="{StaticResource IconButton}" HorizontalAlignment="Right" Content="&#xE710;"
-                        Click="OnNewSession" ToolTip="새 세션 — 폴더를 골라 Claude Code 를 엽니다 (Ctrl+Shift+T)" AutomationProperties.Name="새 세션" />
+                        Click="OnNewSession" ToolTip="{l:T new.tip}" AutomationProperties.Name="{l:T new.name}" />
             </Grid>
 
             <!-- 아래: 고른 세션 다루기 · 화면 나누기 -->
@@ -47,26 +48,26 @@
                 <Grid>
                     <StackPanel Orientation="Horizontal">
                         <Button x:Name="RestartButton" Style="{StaticResource IconButton}" Content="&#xE768;" Click="OnRestart"
-                                ToolTip="다시 시작 — 멈춘 세션을 같은 대화로 이어서 띄웁니다" AutomationProperties.Name="다시 시작" />
+                                ToolTip="{l:T restart.tip}" AutomationProperties.Name="{l:T menu.restart}" />
                         <Button x:Name="StopButton" Style="{StaticResource IconButton}" Content="&#xE71A;" Click="OnStop"
-                                ToolTip="중지 — 프로세스만 끝냅니다. 대화 기록은 남습니다" AutomationProperties.Name="중지" />
+                                ToolTip="{l:T stop.tip}" AutomationProperties.Name="{l:T menu.stop}" />
                         <Button x:Name="RenameButton" Style="{StaticResource IconButton}" Content="&#xE70F;" Click="OnRename"
-                                ToolTip="이름 변경 (F2)" AutomationProperties.Name="이름 변경" />
+                                ToolTip="{l:T rename.tip}" AutomationProperties.Name="{l:T menu.rename}" />
                         <Button x:Name="CloseButton" Style="{StaticResource IconButton}" Content="&#xE711;" Click="OnClose"
-                                ToolTip="목록에서 닫기 — Claude 쪽 대화 기록은 지우지 않습니다 (Del)" AutomationProperties.Name="닫기" />
+                                ToolTip="{l:T close.tip}" AutomationProperties.Name="{l:T close.name}" />
                     </StackPanel>
                     <Border HorizontalAlignment="Right" Background="#252526" CornerRadius="6" Padding="2">
                         <StackPanel Orientation="Horizontal">
                             <Button x:Name="Layout1Button" Style="{StaticResource SegmentButton}" CommandParameter="1" Click="OnLayoutButton"
-                                    ToolTip="1칸 — 한 세션만 크게 (Ctrl+Alt+1)" AutomationProperties.Name="1칸">
+                                    ToolTip="{l:T layout1.tip}" AutomationProperties.Name="{l:T layout1.name}">
                                 <Path Data="M0.5,0.5 H15.5 V11.5 H0.5 Z" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2" />
                             </Button>
                             <Button x:Name="Layout2Button" Style="{StaticResource SegmentButton}" CommandParameter="2" Click="OnLayoutButton"
-                                    ToolTip="2칸 — 좌우 둘 (Ctrl+Alt+2)" AutomationProperties.Name="2칸">
+                                    ToolTip="{l:T layout2.tip}" AutomationProperties.Name="{l:T layout2.name}">
                                 <Path Data="M0.5,0.5 H15.5 V11.5 H0.5 Z M8,0.5 V11.5" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2" />
                             </Button>
                             <Button x:Name="Layout4Button" Style="{StaticResource SegmentButton}" CommandParameter="4" Click="OnLayoutButton"
-                                    ToolTip="4칸 — 둘씩 두 줄 (Ctrl+Alt+4)" AutomationProperties.Name="4칸">
+                                    ToolTip="{l:T layout4.tip}" AutomationProperties.Name="{l:T layout4.name}">
                                 <Path Data="M0.5,0.5 H15.5 V11.5 H0.5 Z M8,0.5 V11.5 M0.5,6 H15.5" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2" />
                             </Button>
                         </StackPanel>
@@ -97,12 +98,12 @@
                                     <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
                                         <TextBlock x:Name="State" Text="{Binding StatusText}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" VerticalAlignment="Center" />
                                         <Border x:Name="Fresh" Margin="6,0,0,0" Padding="6,0,6,1" CornerRadius="7" Background="{StaticResource AccentBrush}" Visibility="Collapsed" VerticalAlignment="Center">
-                                            <TextBlock Text="새 결과" FontSize="10" Foreground="White" />
+                                            <TextBlock Text="{l:T list.fresh}" FontSize="10" Foreground="White" />
                                         </Border>
                                     </StackPanel>
                                 </StackPanel>
                                 <Button x:Name="More" Grid.Column="2" Style="{StaticResource IconButton}" Width="24" Height="24" FontSize="12" VerticalAlignment="Top"
-                                        Content="&#xE712;" Click="OnMoreClick" ToolTip="메뉴" AutomationProperties.Name="메뉴" Visibility="Hidden" />
+                                        Content="&#xE712;" Click="OnMoreClick" ToolTip="{l:T menu.more}" AutomationProperties.Name="{l:T menu.more}" Visibility="Hidden" />
                             </Grid>
                             <DataTemplate.Triggers>
                                 <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
@@ -138,10 +139,10 @@
                 <!-- 세션이 하나도 없을 때 -->
                 <StackPanel x:Name="EmptyState" VerticalAlignment="Center" Margin="24,0,24,40" Visibility="Collapsed">
                     <TextBlock Text="&#xE756;" FontFamily="{StaticResource IconFont}" FontSize="28" Foreground="{StaticResource MutedTextBrush}" HorizontalAlignment="Center" />
-                    <TextBlock Text="아직 세션이 없습니다" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,12,0,4" />
-                    <TextBlock Text="작업할 폴더를 고르면 그 폴더에서 Claude Code 가 열립니다." Foreground="{StaticResource SubtleTextBrush}" FontSize="12"
+                    <TextBlock Text="{l:T empty.title}" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,12,0,4" />
+                    <TextBlock Text="{l:T empty.body}" Foreground="{StaticResource SubtleTextBrush}" FontSize="12"
                                TextWrapping="Wrap" TextAlignment="Center" />
-                    <Button Style="{StaticResource PrimaryButton}" Content="폴더 열기" Margin="0,14,0,0" HorizontalAlignment="Center" Click="OnNewSession" />
+                    <Button Style="{StaticResource PrimaryButton}" Content="{l:T empty.button}" Margin="0,14,0,0" HorizontalAlignment="Center" Click="OnNewSession" />
                 </StackPanel>
             </Grid>
         </DockPanel>
@@ -155,7 +156,9 @@
             <DockPanel>
                 <TextBlock x:Name="VersionText" DockPanel.Dock="Right" Foreground="{StaticResource MutedTextBrush}" FontSize="11" Margin="10,0,0,0" VerticalAlignment="Center" />
                 <Button x:Name="StoreButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="24" Height="20" FontSize="12" Margin="10,0,0,0"
-                        Content="&#xE8B7;" Click="OnStoreButton" AutomationProperties.Name="목록 저장 위치" />
+                        Content="&#xE8B7;" Click="OnStoreButton" AutomationProperties.Name="{l:T store.name}" />
+                <Button x:Name="AppMenuButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="24" Height="20" FontSize="12" Margin="6,0,0,0"
+                        Content="&#xE713;" Click="OnAppMenu" ToolTip="{l:T appmenu.tip}" AutomationProperties.Name="{l:T appmenu.name}" />
                 <StackPanel x:Name="SummaryPanel" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" />
                 <TextBlock x:Name="StatusBar" Foreground="{StaticResource SubtleTextBrush}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
             </DockPanel>

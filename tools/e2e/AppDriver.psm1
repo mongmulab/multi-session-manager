@@ -31,6 +31,9 @@ function Start-MsmApp {
         throw "시험용 Claude 설정이 없습니다. -Environment (Get-MsmTestEnvironment <폴더>) 를 넘기거나, 정말 사용자 설정으로 돌릴 때만 -UseRealConfig"
     }
     $env:MSM_STATE_FILE = $State
+    # 시험은 한국어 글자로 판정하고, 첫 실행 안내 창(모달)에 막히지 않아야 한다.
+    if (-not $Environment.ContainsKey("MSM_LANGUAGE")) { $Environment["MSM_LANGUAGE"] = "ko" }
+    if (-not $Environment.ContainsKey("MSM_SKIP_WELCOME")) { $Environment["MSM_SKIP_WELCOME"] = "1" }
     if ($CdpPort -gt 0) { $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$CdpPort" }
     foreach ($k in $Environment.Keys) { Set-Item "Env:$k" $Environment[$k] }
     try {

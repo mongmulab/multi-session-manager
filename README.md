@@ -1,5 +1,7 @@
 # AI CLI 멀티 세션 매니저
 
+[English](README.en.md)
+
 Claude Code 를 여러 개 띄우면 PowerShell 창이 금방 대여섯 개가 됩니다.
 어느 창이 어느 폴더였는지, 어제 하던 대화가 어느 것이었는지 찾다 보면 작업보다 창 정리에 시간이 더 갑니다.
 
@@ -22,6 +24,9 @@ Claude Code 를 여러 개 띄우면 PowerShell 창이 금방 대여섯 개가 �
 - 중지 · 다시 시작 · 닫기. 닫아도 Claude 쪽 대화 기록은 지우지 않습니다
 - 앱을 닫으면 Claude 를 사용자가 나가는 것과 같은 길(Ctrl+C)로 끝냅니다. 그래서 Claude 의 SessionEnd 훅도 돕니다
 - 앱이 어떻게 끝나든(강제 종료 포함) 띄운 claude 프로세스가 남지 않습니다
+- 화면은 한국어와 영어를 지원합니다. 처음에는 Windows 표시 언어를 따르고, 설정에서 바꿀 수 있습니다
+- 처음 켜면 **환경 점검** 창이 이 PC 의 Claude Code · Codex · Gemini CLI 설치 여부와 버전을 보여 줍니다
+- 상태줄의 톱니 단추에서 설정 · 환경 점검 · **피드백 보내기**를 엽니다. 피드백은 보낼 내용을 미리 보여 준 뒤 GitHub 이슈 작성 화면을 엽니다
 
 Codex·Gemini CLI 는 아직 없습니다. 아래 [단계](#단계)에 순서를 적어 두었습니다.
 
@@ -62,6 +67,8 @@ dotnet publish src/MultiSessionManager -p:PublishProfile=win-x64   # → publish
 | 칸 고르기 | 칸을 누르면 파란 테두리가 옮겨 가고, 왼쪽 목록 선택도 따라옵니다 |
 | 다른 세션을 칸에 넣기 | 칸을 고른 뒤 목록에서 세션을 누릅니다. 이미 다른 칸에 떠 있으면 그 칸으로 옮겨 갑니다 |
 | 칸 크기 | 칸 사이의 막대를 끕니다 |
+| 설정 | 상태줄 톱니 단추 → **설정…** 또는 `Ctrl+,`. 언어와 Claude Code 실행 파일 경로를 바꿉니다(다시 시작하면 적용) |
+| 문제 알리기 · 제안 | 상태줄 톱니 단추 → **피드백 보내기…** |
 
 2칸·4칸으로 늘리면 아직 안 보이던 세션이 목록 순서대로 채워지고, 칸에 보이는 세션은 그때 자동으로 뜹니다.
 줄일 때는 지금 보고 있는(파란 테두리) 세션이 남습니다.
@@ -73,6 +80,7 @@ dotnet publish src/MultiSessionManager -p:PublishProfile=win-x64   # → publish
 | 세션 목록(이름 · 폴더 · Claude 대화 ID) · 칸 배치 · 창 위치 | `%APPDATA%\MultiSessionManager\sessions.json` (바꿀 수 있음) |
 | 대화 본문 | Claude Code 가 `~/.claude/projects/` 에 직접 저장합니다. 이 앱은 대화 ID 만 기억합니다 |
 | 실행 기록 | `%LOCALAPPDATA%\MultiSessionManager\logs\` 하루 한 파일. 기동 단계별 시간과 오류만 적고, 대화 내용은 적지 않습니다 |
+| 앱 설정(언어 · Claude Code 경로 · 첫 실행 안내 여부) | `%LOCALAPPDATA%\MultiSessionManager\settings.json`. `MSM_SETTINGS_FILE` 로 다른 파일을 쓸 수 있습니다 |
 | 세션별 상태 훅 설정 · 터미널 화면 캐시 | `%LOCALAPPDATA%\MultiSessionManager\hooks\` · `WebView2\`. 지워도 다시 만들어집니다 |
 
 목록 저장 위치는 상태줄 오른쪽의 폴더 단추에서 바꿉니다.
@@ -116,7 +124,7 @@ WPF 창 (세션 목록 · 버튼)
 ## 시험
 
 ```powershell
-dotnet test                                                    # 92건(화면 그리기 3건은 MSM_UI_PREVIEW=1 일 때만). 실제 ConPTY 를 띄우는 시험, 100회 열고 닫기 포함
+dotnet test                                                    # 130건(화면 그리기 3건은 MSM_UI_PREVIEW=1 일 때만). 실제 ConPTY 를 띄우는 시험, 100회 열고 닫기 포함
 powershell -ExecutionPolicy Bypass -File tools/e2e/phase2.ps1   # 칸 분할 19가지
 powershell -ExecutionPolicy Bypass -File tools/e2e/phase3.ps1   # 창 복원·기동 시간 16가지
 powershell -ExecutionPolicy Bypass -File tools/e2e/plugins.ps1  # Claude 플러그인·훅·상태줄 8가지
@@ -152,6 +160,7 @@ E2E 는 칸을 바꿀 때마다 Claude 가 그린 가로줄 길이를 터미널 
 | 3 복원 보강 | 창 위치 · 크기 저장, 기동 시간 줄이기, 종료 정리 | 완료 |
 | 4 안정화 | 입력 대기 · 완료 표시(Hook), 오류 기록, 반복 생성 · 삭제 시험 | 완료 |
 | 4.5 화면 정리 | 어두운 테마 · 세션 카드 · 상태 색 · 확인 창 | 1차 완료 |
+| 5.0 공개판 기반 | 한국어 · 영어 화면, 설정 창, 첫 실행 환경 점검, 피드백 보내기, 이슈 양식 | 진행 중 |
 | 5 확장 | Codex · Gemini CLI, Git Worktree, diff 보기 | |
 
 ## 알려진 점
@@ -161,6 +170,12 @@ E2E 는 칸을 바꿀 때마다 Claude 가 그린 가로줄 길이를 터미널 
 - 일반 빌드(exe)는 이 PC 에서 앱 코드에 닿기까지 2.6~5.3초 걸렸고, 같은 dll 을 `dotnet` 으로 켜면 훨씬 빨랐습니다. 런타임 DLL 을 여는 구간이 느렸고, 단일 파일 게시본은 0.95~1.5초였습니다. 원인(백신 등)은 확정하지 않았습니다
 - 네 칸이 모두 뜨는 시간은 claude 4개의 기동이 좌우합니다. 바쁜 PC 에서는 10~19초까지 걸렸습니다
 - 실행 중에 탭 이름을 바꾸면 앱 목록에는 바로 보이지만, Claude 입력칸 테두리의 이름은 다음에 시작할 때 바뀝니다
+
+## 피드백과 기여
+
+- 앱 안의 **피드백 보내기**가 가장 빠릅니다. 앱 · Windows · CLI 버전을 미리 채워 GitHub 이슈 화면을 엽니다. 실행 기록은 넣을지 고를 수 있고, 사용자 폴더와 PC 이름은 가립니다
+- 앱은 사용 기록을 어디에도 보내지 않습니다
+- 코드 기여 방법은 [CONTRIBUTING.md](CONTRIBUTING.md) 에 있습니다
 
 ## 라이선스
 
