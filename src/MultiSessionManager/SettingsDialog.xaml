@@ -42,6 +42,9 @@
         <TextBlock x:Name="VaultWarning" Text="{l:T vault.readwriteWarning}" Foreground="{StaticResource NeedsInputBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed" />
         <TextBlock Text="{l:T vault.applyNote}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
 
+        <TextBlock Text="{l:T settings.presets}" FontWeight="SemiBold" Margin="0,20,0,6" />
+        <StackPanel x:Name="PresetRows" />
+
         <TextBlock Text="{l:T settings.store}" FontWeight="SemiBold" Margin="0,20,0,6" />
         <TextBlock x:Name="StorePath" TextWrapping="Wrap" />
         <TextBlock Text="{l:T settings.storeHint}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />

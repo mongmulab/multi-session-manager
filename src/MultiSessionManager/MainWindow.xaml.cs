@@ -402,6 +402,11 @@ public partial class MainWindow : Window
         }
         foreach (var mode in PaneLayout.SupportedModes)
             items.Add(new PaletteItem("\uE80A", Loc.T($"layout{mode}.tip").Split(" (")[0], "", $"Ctrl+Alt+{mode}", $"layout pane split {mode}", () => SetLayoutMode(mode)));
+        foreach (var preset in App.Settings.Presets.ToList())
+            items.Add(new PaletteItem("\uE734", Loc.F("preset.open", preset.Name), preset.Folder, AgentRouter.ShortName(preset.Agent), "preset new session open", () => OpenPreset(preset)));
+        if (Selected is { } forPreset)
+            items.Add(new PaletteItem("\uE734", Loc.T("preset.save"), forPreset.Title, "", "preset save", () => OnSavePreset(this, new RoutedEventArgs())));
+        items.Add(new PaletteItem("\uE7BE", Loc.T("appmenu.learn"), "", "", "learn help tips shortcuts", OpenLearn));
         items.Add(new PaletteItem("\uE721", Loc.T("search.name"), "", "Ctrl+F", "search find filter", () => { SearchBox.Focus(); SearchBox.SelectAll(); }));
         items.Add(new PaletteItem("\uE713", Loc.T("appmenu.settings").TrimEnd('…'), "", "Ctrl+,", "settings options", OpenSettings));
         items.Add(new PaletteItem("\uE9D9", Loc.T("appmenu.environment").TrimEnd('…'), "", "", "environment check cli", () => ShowEnvironment(welcome: false)));
@@ -511,7 +516,8 @@ public partial class MainWindow : Window
     {
         if (_manager is null) return;
         var kinds = _router.Kinds;
-        if (kinds.Count == 1)
+        var presets = App.Settings.Presets;
+        if (kinds.Count == 1 && presets.Count == 0)
         {
             NewSession(kinds[0]);
             return;
@@ -522,7 +528,17 @@ public partial class MainWindow : Window
         for (var i = 0; i < ordered.Count; i++)
         {
             var kind = ordered[i];
-            var item = MenuEntry($"_{i + 1}  {AgentRouter.DisplayName(kind)}", "\uE756", true, (_, _) => NewSession(kind));
+            var label = kinds.Count == 1 ? Loc.T("preset.pickFolder") : $"_{i + 1}  {AgentRouter.DisplayName(kind)}";
+            var item = MenuEntry(label, "\uE756", true, (_, _) => NewSession(kind));
+            menu.Items.Add(item);
+        }
+        // 프리셋은 폴더를 묻지 않고 바로 연다.
+        if (presets.Count > 0) menu.Items.Add(new Separator());
+        foreach (var preset in presets.ToList())
+        {
+            var item = MenuEntry(preset.Name, "\uE734", true, (_, _) => OpenPreset(preset));
+            item.InputGestureText = AgentRouter.ShortName(preset.Agent);
+            item.ToolTip = preset.Folder;
             menu.Items.Add(item);
         }
         menu.Opened += (_, _) => (menu.Items[0] as MenuItem)?.Focus();
@@ -535,8 +551,36 @@ public partial class MainWindow : Window
         if (Selected is { } current && Directory.Exists(current.WorkingDirectory))
             dialog.InitialDirectory = Path.GetDirectoryName(current.WorkingDirectory) ?? current.WorkingDirectory;
         if (dialog.ShowDialog(this) != true) return;
+        AddSession(dialog.FolderName, null, agent);
+    }
 
-        var session = _manager!.Create(dialog.FolderName, agent: agent);
+    private void OpenPreset(Sessions.SessionPreset preset)
+    {
+        if (_manager is null) return;
+        if (!Directory.Exists(preset.Folder))
+        {
+            SetStatus(Loc.F("preset.missing", preset.Name, preset.Folder));
+            return;
+        }
+        if (_router.For(preset.Agent) is null)
+        {
+            SetStatus(Loc.F("preset.agentMissing", preset.Name, AgentRouter.DisplayName(preset.Agent)));
+            return;
+        }
+        AddSession(preset.Folder, preset.Name, preset.Agent);
+    }
+
+    private void OnSavePreset(object sender, RoutedEventArgs e)
+    {
+        if (Selected is not { } session) return;
+        var preset = new Sessions.SessionPreset { Name = session.Title, Folder = session.WorkingDirectory, Agent = session.Record.Agent };
+        Sessions.SessionPreset.Upsert(App.Settings.Presets, preset);
+        if (SaveSettings()) SetStatus(Loc.F("preset.saved", preset.Name));
+    }
+
+    private void AddSession(string folder, string? title, string agent)
+    {
+        var session = _manager!.Create(folder, title, agent);
         if (!string.Equals(App.Settings.LastAgent, agent, StringComparison.OrdinalIgnoreCase))
         {
             App.Settings.LastAgent = agent;
@@ -910,6 +954,7 @@ public partial class MainWindow : Window
         menu.Items.Add(new Separator());
         menu.Items.Add(MenuEntry(Loc.T("appmenu.guide"), "\uE897", true,
             (_, _) => Process.Start(new ProcessStartInfo(FeedbackReport.RepoUrl + "#readme") { UseShellExecute = true })));
+        menu.Items.Add(MenuEntry(Loc.T("appmenu.learn"), "\uE7BE", true, (_, _) => OpenLearn()));
         menu.Items.Add(MenuEntry(Loc.T("appmenu.logs"), "\uE838", true, (_, _) => OpenLogsFolder()));
         menu.Items.Add(new Separator());
         // 메뉴가 다 닫힌 뒤에 연다. 닫히는 메뉴가 포커스를 돌려주며 팔레트를 비활성으로 만들지 않게.
@@ -919,6 +964,8 @@ public partial class MainWindow : Window
         menu.Items.Add(palette);
         menu.IsOpen = true;
     }
+
+    private void OpenLearn() => new LearnDialog { Owner = this }.ShowDialog();
 
     private void OpenLogsFolder()
     {
