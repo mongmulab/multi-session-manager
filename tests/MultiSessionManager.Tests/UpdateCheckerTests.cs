@@ -62,7 +62,7 @@ public sealed class UpdateCheckerTests
         Assert.Equal(UpdateChecker.LatestApi, stub.Seen!.RequestUri!.ToString());
         Assert.Equal("MultiSessionManager/0.4.1", stub.Seen.Headers.UserAgent.ToString());
         Assert.Null(stub.Seen.Headers.Authorization);
-        Assert.Empty(stub.Seen.Headers.Where(h => h.Key.Equals("Cookie", StringComparison.OrdinalIgnoreCase)));
+        Assert.DoesNotContain(stub.Seen.Headers, h => h.Key.Equals("Cookie", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
