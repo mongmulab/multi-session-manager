@@ -464,7 +464,10 @@ public partial class MainWindow : Window
         foreach (var preset in App.Settings.Presets.ToList())
             items.Add(new PaletteItem("\uE734", Loc.F("preset.open", preset.Name), preset.Folder, AgentRouter.ShortName(preset.Agent), "preset new session open", () => OpenPreset(preset)));
         if (Selected is { } forWorktree && Git.GitWorktree.RepositoryRoot(forWorktree.WorkingDirectory) is not null)
+        {
+            items.Add(new PaletteItem("\uE81C", Loc.T("diff.menu").TrimEnd('…'), forWorktree.Title, "", "diff changes git status", () => OnShowDiff(null, null)));
             items.Add(new PaletteItem("\uE8B7", Loc.T("worktree.menu").TrimEnd('…'), forWorktree.Title, "", "worktree git branch new session", () => OnNewWorktree(null, null)));
+        }
         if (Selected is { } forPreset)
             items.Add(new PaletteItem("\uE734", Loc.T("preset.save"), forPreset.Title, "", "preset save", () => OnSavePreset(this, new RoutedEventArgs())));
         items.Add(new PaletteItem("\uE7BE", Loc.T("appmenu.learn"), "", "", "learn help tips shortcuts", OpenLearn));
@@ -641,6 +644,26 @@ public partial class MainWindow : Window
     }
 
     private void OnNewWorktree(object? sender, RoutedEventArgs? e) => _ = NewWorktreeAsync();
+
+    private void OnShowDiff(object? sender, RoutedEventArgs? e) => _ = ShowDiffAsync();
+
+    /// <summary>선택한 세션 폴더(저장소)의 변경을 따로 창으로 연다. 같은 저장소 창이 열려 있으면 앞으로 가져온다.</summary>
+    private async Task ShowDiffAsync()
+    {
+        if (Selected is not { } session) return;
+        var root = await Task.Run(() => Git.GitWorktree.RepositoryRoot(session.WorkingDirectory));
+        if (root is null)
+        {
+            SetStatus(Loc.T("worktree.notRepo"));
+            return;
+        }
+        if (OwnedWindows.OfType<DiffDialog>().FirstOrDefault(d => string.Equals(d.Tag as string, root, StringComparison.OrdinalIgnoreCase)) is { } open)
+        {
+            open.Activate();
+            return;
+        }
+        new DiffDialog(root, session.Title) { Owner = this, Tag = root }.Show();
+    }
 
     /// <summary>선택한 세션의 저장소에서 작업 트리(새 브랜치)를 만들고 같은 CLI 로 새 세션을 연다.</summary>
     private async Task NewWorktreeAsync()
@@ -925,8 +948,9 @@ public partial class MainWindow : Window
     private void OnSessionMenuOpened(object sender, RoutedEventArgs e)
     {
         if (sender is not ContextMenu menu) return;
-        if (menu.Items.OfType<MenuItem>().FirstOrDefault(m => "worktree".Equals(m.Tag)) is { } worktree)
-            worktree.Visibility = Selected is { } s && Git.GitWorktree.RepositoryRoot(s.WorkingDirectory) is not null ? Visibility.Visible : Visibility.Collapsed;
+        var inRepo = Selected is { } s && Git.GitWorktree.RepositoryRoot(s.WorkingDirectory) is not null;
+        foreach (var gitItem in menu.Items.OfType<MenuItem>().Where(m => "worktree".Equals(m.Tag) || "diff".Equals(m.Tag)))
+            gitItem.Visibility = inRepo ? Visibility.Visible : Visibility.Collapsed;
         var item = menu.Items.OfType<MenuItem>().FirstOrDefault(m => "vault".Equals(m.Tag));
         if (item is null) return;
         var on = Vault.VaultOptions.ParseMode(App.Settings.VaultMode) != Vault.VaultMode.Off && !string.IsNullOrWhiteSpace(App.Settings.VaultPath);
