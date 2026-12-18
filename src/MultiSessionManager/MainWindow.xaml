@@ -16,6 +16,7 @@
             <MenuItem Header="{l:T menu.rename}" Click="OnRename" Icon="&#xE70F;" InputGestureText="F2" />
             <MenuItem Header="{l:T menu.openFolder}" Click="OnOpenFolder" Icon="&#xE838;" />
             <MenuItem Tag="vault" Header="{l:T vault.toggle}" Click="OnToggleVault" IsCheckable="True" />
+            <MenuItem Header="{l:T preset.save}" Click="OnSavePreset" Icon="&#xE734;" />
             <Separator />
             <MenuItem Header="{l:T menu.close}" Click="OnClose" Icon="&#xE711;" InputGestureText="Del" />
         </ContextMenu>

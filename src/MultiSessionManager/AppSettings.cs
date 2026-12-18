@@ -36,6 +36,9 @@ public sealed class AppSettings
     /// <summary>vault 가 git 저장소면 AI 가 쓸 때마다 커밋을 남긴다.</summary>
     public bool VaultSnapshot { get; set; } = true;
 
+    /// <summary>자주 여는 세션(이름 · 폴더 · CLI).</summary>
+    public List<Sessions.SessionPreset> Presets { get; set; } = [];
+
     public string? PathFor(string kind) => kind switch
     {
         "claude" => ClaudePath,

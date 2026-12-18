@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using Microsoft.Win32;
 using MultiSessionManager.Agents;
 using MultiSessionManager.Localization;
@@ -12,6 +13,7 @@ public partial class SettingsDialog : Window
 {
     private readonly AppSettings _settings;
     private readonly List<PathRow> _rows = [];
+    private readonly List<Sessions.SessionPreset> _presets;
 
     private sealed record PathRow(string Kind, string Name, TextBox Box, TextBlock Error);
 
@@ -28,6 +30,8 @@ public partial class SettingsDialog : Window
         PathHint.Text = Loc.T("settings.pathHint");
         foreach (var cli in CliProbe.All)
             AddPathRow(cli.Kind, cli.Name, settings.PathFor(cli.Kind));
+        _presets = settings.Presets.ToList();
+        ShowPresets();
         VaultPathBox.Text = settings.VaultPath ?? "";
         (Vault.VaultOptions.ParseMode(settings.VaultMode) switch
         {
@@ -78,6 +82,40 @@ public partial class SettingsDialog : Window
         : VaultInbox.IsChecked == true ? Vault.VaultMode.Inbox
         : VaultReadWrite.IsChecked == true ? Vault.VaultMode.ReadWrite
         : Vault.VaultMode.Off;
+
+    private void ShowPresets()
+    {
+        PresetRows.Children.Clear();
+        if (_presets.Count == 0)
+        {
+            PresetRows.Children.Add(new TextBlock
+            {
+                Text = Loc.T("settings.presetsEmpty"),
+                Foreground = (Brush)FindResource("SubtleTextBrush"),
+                FontSize = 11,
+                TextWrapping = TextWrapping.Wrap,
+            });
+            return;
+        }
+        foreach (var preset in _presets)
+        {
+            var remove = new Button { Content = Loc.T("settings.presetRemove"), MinWidth = 70, Margin = new Thickness(8, 0, 0, 0) };
+            System.Windows.Automation.AutomationProperties.SetName(remove, $"{Loc.T("settings.presetRemove")} {preset.Name}");
+            remove.Click += (_, _) =>
+            {
+                _presets.Remove(preset);
+                ShowPresets();
+            };
+            DockPanel.SetDock(remove, Dock.Right);
+            var text = new StackPanel();
+            text.Children.Add(new TextBlock { Text = $"{preset.Name}  ·  {AgentRouter.ShortName(preset.Agent)}", TextTrimming = TextTrimming.CharacterEllipsis });
+            text.Children.Add(new TextBlock { Text = preset.Folder, Foreground = (Brush)FindResource("SubtleTextBrush"), FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis });
+            var row = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+            row.Children.Add(remove);
+            row.Children.Add(text);
+            PresetRows.Children.Add(row);
+        }
+    }
 
     private void OnVaultModeChanged(object sender, RoutedEventArgs e) => UpdateVaultRows();
 
@@ -143,6 +181,7 @@ public partial class SettingsDialog : Window
             VaultPathBox.Focus();
             return;
         }
+        _settings.Presets = _presets;
         _settings.VaultPath = vaultPath;
         _settings.VaultMode = Vault.VaultOptions.ModeName(vaultMode);
         _settings.VaultInbox = string.IsNullOrWhiteSpace(VaultInboxBox.Text) ? null : VaultInboxBox.Text.Trim().Trim('/', '\\');

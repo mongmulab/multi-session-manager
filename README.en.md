@@ -21,6 +21,8 @@ and it continues **the same conversation** after you close and reopen the app.
 - Korean and English UI. It follows the Windows display language until you change it in Settings
 - On first launch, an **environment check** shows which of Claude Code, Codex and Gemini CLI are installed
 - **Send feedback** from the gear button: it previews exactly what will be sent and opens a GitHub issue page. The app itself sends nothing
+- Save folders you open often with **Save as preset** in the session menu; open them from the New button or the command palette without picking a folder. Remove them in Settings
+- **Learn** (gear menu) collects tips, shortcuts and documentation links. Only the link to the author's site carries a utm tag saying it came from this app; the app itself sends nothing
 - **Obsidian vault**: let Claude Code and Codex sessions search and read your notes, with writing set to off, read-only, inbox only, or two-way
 
 ### Obsidian vault

@@ -28,6 +28,8 @@ Claude Code · Codex · Gemini CLI 를 여러 개 띄우면 PowerShell 창이 �
 - 화면은 한국어와 영어를 지원합니다. 처음에는 Windows 표시 언어를 따르고, 설정에서 바꿀 수 있습니다
 - 처음 켜면 **환경 점검** 창이 이 PC 의 Claude Code · Codex · Gemini CLI 설치 여부와 버전을 보여 줍니다
 - 상태줄의 톱니 단추에서 설정 · 환경 점검 · **피드백 보내기**를 엽니다. 피드백은 보낼 내용을 미리 보여 준 뒤 GitHub 이슈 작성 화면을 엽니다
+- 자주 여는 폴더는 세션 메뉴의 **프리셋으로 저장** 으로 남겨, 새 세션 단추 · 명령 팔레트에서 폴더를 고르지 않고 엽니다. 설정에서 지웁니다
+- 톱니 메뉴의 **배우기** 창에 요령 · 단축키 · 문서 링크를 모았습니다. 만든 사람 사이트로 가는 링크에만 이 앱에서 왔다는 utm 표시가 붙고, 앱이 따로 보내는 것은 없습니다
 - **Obsidian vault 연결**: Claude Code · Codex 세션이 vault 의 노트를 찾고 읽게 합니다. 쓰기는 끔 · 읽기 전용 · 받은 편지함 · 양방향 중에 고릅니다(아래 참고)
 
 ### Obsidian vault 연결
@@ -161,7 +163,7 @@ WPF 창 (세션 목록 · 버튼)
 ## 시험
 
 ```powershell
-dotnet test                                                    # 202건(화면 그리기 4건은 MSM_UI_PREVIEW=1, 실제 Codex 1건은 MSM_CODEX_LIVE=1 일 때만). 실제 ConPTY 를 띄우는 시험, 100회 열고 닫기 포함
+dotnet test                                                    # 208건(화면 그리기 4건은 MSM_UI_PREVIEW=1, 실제 Codex 1건은 MSM_CODEX_LIVE=1 일 때만). 실제 ConPTY 를 띄우는 시험, 100회 열고 닫기 포함
 powershell -ExecutionPolicy Bypass -File tools/e2e/phase2.ps1   # 칸 분할 19가지
 powershell -ExecutionPolicy Bypass -File tools/e2e/phase3.ps1   # 창 복원·기동 시간 16가지
 powershell -ExecutionPolicy Bypass -File tools/e2e/plugins.ps1  # Claude 플러그인·훅·상태줄 8가지
@@ -201,6 +203,7 @@ E2E 는 칸을 바꿀 때마다 Claude 가 그린 가로줄 길이를 터미널 
 | 5.1 여러 CLI | Codex · Gemini CLI 세션, CLI 고르기, Codex 대화 묶기 | 완료 |
 | 5.2 화면 1차 | 명령 팔레트, 세션 찾기(초성 포함), 확인 필요 알림 | 완료 |
 | 5.3 Obsidian vault | vault MCP 서버(같은 실행 파일), 읽기 전용 · 받은 편지함 · 양방향, 백업 · 기록 · git 커밋 | 완료 |
+| 5.4 배우기 · 프리셋 | 배우기 창(요령 · 단축키 · 문서), 세션 프리셋, 바깥 링크 utm 표시 | 완료 |
 | 5 확장 | Codex · Gemini 상태 표시, Git Worktree, diff 보기 | |
 
 ## 알려진 점
