@@ -7,13 +7,14 @@
         Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource TextBrush}"
         FontFamily="{StaticResource UiFont}" FontSize="13">
     <StackPanel Margin="20,18,20,16">
-        <TextBlock Text="{l:T rename.label}" FontWeight="SemiBold" Margin="0,0,0,8" />
-        <TextBox x:Name="NameBox" />
-        <TextBlock Text="{l:T rename.hint}"
+        <TextBlock x:Name="LabelText" Text="{l:T rename.label}" FontWeight="SemiBold" Margin="0,0,0,8" />
+        <TextBox x:Name="NameBox" AutomationProperties.LabeledBy="{Binding ElementName=LabelText}" />
+        <TextBlock x:Name="ErrorText" Foreground="{StaticResource FailedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed" />
+        <TextBlock x:Name="HintText" Text="{l:T rename.hint}"
                    Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,8,0,0" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
             <Button Content="{l:T common.cancel}" IsCancel="True" MinWidth="80" Margin="0,0,8,0" />
-            <Button Content="{l:T rename.ok}" IsDefault="True" MinWidth="80" Style="{StaticResource PrimaryButton}" Click="OnOk" />
+            <Button x:Name="OkButton" Content="{l:T rename.ok}" IsDefault="True" MinWidth="80" Style="{StaticResource PrimaryButton}" Click="OnOk" />
         </StackPanel>
     </StackPanel>
 </Window>

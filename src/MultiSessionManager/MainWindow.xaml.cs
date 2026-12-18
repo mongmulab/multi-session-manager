@@ -463,6 +463,8 @@ public partial class MainWindow : Window
             items.Add(new PaletteItem("\uE80A", Loc.T($"layout{mode}.tip").Split(" (")[0], "", $"Ctrl+Alt+{mode}", $"layout pane split {mode}", () => SetLayoutMode(mode)));
         foreach (var preset in App.Settings.Presets.ToList())
             items.Add(new PaletteItem("\uE734", Loc.F("preset.open", preset.Name), preset.Folder, AgentRouter.ShortName(preset.Agent), "preset new session open", () => OpenPreset(preset)));
+        if (Selected is { } forWorktree && Git.GitWorktree.RepositoryRoot(forWorktree.WorkingDirectory) is not null)
+            items.Add(new PaletteItem("\uE8B7", Loc.T("worktree.menu").TrimEnd('…'), forWorktree.Title, "", "worktree git branch new session", () => OnNewWorktree(null, null)));
         if (Selected is { } forPreset)
             items.Add(new PaletteItem("\uE734", Loc.T("preset.save"), forPreset.Title, "", "preset save", () => OnSavePreset(this, new RoutedEventArgs())));
         items.Add(new PaletteItem("\uE7BE", Loc.T("appmenu.learn"), "", "", "learn help tips shortcuts", OpenLearn));
@@ -636,6 +638,41 @@ public partial class MainWindow : Window
         var preset = new Sessions.SessionPreset { Name = session.Title, Folder = session.WorkingDirectory, Agent = session.Record.Agent };
         Sessions.SessionPreset.Upsert(App.Settings.Presets, preset);
         if (SaveSettings()) SetStatus(Loc.F("preset.saved", preset.Name));
+    }
+
+    private void OnNewWorktree(object? sender, RoutedEventArgs? e) => _ = NewWorktreeAsync();
+
+    /// <summary>선택한 세션의 저장소에서 작업 트리(새 브랜치)를 만들고 같은 CLI 로 새 세션을 연다.</summary>
+    private async Task NewWorktreeAsync()
+    {
+        if (_manager is null || Selected is not { } source) return;
+        var root = await Task.Run(() => Git.GitWorktree.RepositoryRoot(source.WorkingDirectory));
+        if (root is null)
+        {
+            SetStatus(Loc.T("worktree.notRepo"));
+            return;
+        }
+        var dialog = new RenameDialog(Git.GitWorktree.SuggestName(DateTime.Now), Loc.T("worktree.title"), Loc.T("worktree.label"),
+            Loc.F("worktree.hint", Git.GitWorktree.PathFor(root, "…")), Loc.T("worktree.ok"))
+        {
+            Owner = this,
+            Validate = name => !Git.GitWorktree.IsValidName(name) ? Loc.T("worktree.badName")
+                : Directory.Exists(Git.GitWorktree.PathFor(root, name)) ? Loc.F("worktree.exists", Git.GitWorktree.PathFor(root, name))
+                : null,
+        };
+        if (dialog.ShowDialog() != true) return;
+        var name = dialog.Value;
+        SetStatus(Loc.T("worktree.creating"));
+        var (created, error) = await Task.Run(() => Git.GitWorktree.Add(root, name));
+        if (created is null)
+        {
+            AppLog.Info($"작업 트리 실패 {root} {name}: {error}");
+            SetStatus(Loc.F("worktree.failed", error ?? ""));
+            return;
+        }
+        AppLog.Info($"작업 트리 {created.Path} {created.Branch}");
+        AddSession(created.Path, $"{Path.GetFileName(root)} · {name}", source.Record.Agent);
+        SetStatus(Loc.F("worktree.created", created.Path, created.Branch));
     }
 
     private void AddSession(string folder, string? title, string agent)
@@ -888,6 +925,8 @@ public partial class MainWindow : Window
     private void OnSessionMenuOpened(object sender, RoutedEventArgs e)
     {
         if (sender is not ContextMenu menu) return;
+        if (menu.Items.OfType<MenuItem>().FirstOrDefault(m => "worktree".Equals(m.Tag)) is { } worktree)
+            worktree.Visibility = Selected is { } s && Git.GitWorktree.RepositoryRoot(s.WorkingDirectory) is not null ? Visibility.Visible : Visibility.Collapsed;
         var item = menu.Items.OfType<MenuItem>().FirstOrDefault(m => "vault".Equals(m.Tag));
         if (item is null) return;
         var on = Vault.VaultOptions.ParseMode(App.Settings.VaultMode) != Vault.VaultMode.Off && !string.IsNullOrWhiteSpace(App.Settings.VaultPath);

@@ -29,6 +29,7 @@ Claude Code · Codex · Gemini CLI 를 여러 개 띄우면 PowerShell 창이 �
 - 처음 켜면 **환경 점검** 창이 이 PC 의 Claude Code · Codex · Gemini CLI 설치 여부와 버전을 보여 줍니다
 - 상태줄의 톱니 단추에서 설정 · 환경 점검 · **피드백 보내기**를 엽니다. 피드백은 보낼 내용을 미리 보여 준 뒤 GitHub 이슈 작성 화면을 엽니다
 - 자주 여는 폴더는 세션 메뉴의 **프리셋으로 저장** 으로 남겨, 새 세션 단추 · 명령 팔레트에서 폴더를 고르지 않고 엽니다. 설정에서 지웁니다
+- git 저장소에서 연 세션은 세션 메뉴 · 명령 팔레트의 **작업 트리로 새 세션** 으로, 저장소 옆 `<저장소>-worktrees\<이름>` 에 브랜치 `msm/<이름>` 을 만들어 같은 CLI 로 엽니다. AI 여럿이 한 저장소에서 서로의 변경을 덮지 않습니다. 다 쓴 폴더는 `git worktree remove` 로 지웁니다(앱은 지우지 않습니다)
 - 톱니 메뉴의 **배우기** 창에 요령 · 단축키 · 문서 링크를 모았습니다. 만든 사람 사이트로 가는 링크에만 이 앱에서 왔다는 utm 표시가 붙고, 앱이 따로 보내는 것은 없습니다
 - **Obsidian vault 연결**: Claude Code · Codex 세션이 vault 의 노트를 찾고 읽게 합니다. 쓰기는 끔 · 읽기 전용 · 받은 편지함 · 양방향 중에 고릅니다(아래 참고)
 
@@ -172,7 +173,7 @@ WPF 창 (세션 목록 · 버튼)
 ## 시험
 
 ```powershell
-dotnet test                                                    # 239건(화면 그리기 4건은 MSM_UI_PREVIEW=1, 실제 Codex 1건은 MSM_CODEX_LIVE=1 일 때만). 실제 ConPTY 를 띄우는 시험, 100회 열고 닫기 포함
+dotnet test                                                    # 254건(화면 그리기 4건은 MSM_UI_PREVIEW=1, 실제 Codex 1건은 MSM_CODEX_LIVE=1 일 때만). 실제 ConPTY 를 띄우는 시험, 100회 열고 닫기 포함
 powershell -ExecutionPolicy Bypass -File tools/e2e/phase2.ps1   # 칸 분할 19가지
 powershell -ExecutionPolicy Bypass -File tools/e2e/phase3.ps1   # 창 복원·기동 시간 16가지
 powershell -ExecutionPolicy Bypass -File tools/e2e/plugins.ps1  # Claude 플러그인·훅·상태줄 8가지
@@ -216,7 +217,8 @@ E2E 는 칸을 바꿀 때마다 Claude 가 그린 가로줄 길이를 터미널 
 | 5.5 공개 배포 | 새 버전 확인(켜야 동작, 내려받기 없음), 0.5.0 | 완료 |
 | | 코드 서명 · 자동 설치 | 인증서가 필요해 보류 |
 | 5.6 Codex 상태 표시 | 터미널 알림으로 입력 대기 · 확인 필요, Enter 로 작업 중 | 완료 |
-| 5 확장 | Gemini 상태 표시, Git Worktree, diff 보기 | |
+| 5.7 작업 트리 | git worktree 로 새 브랜치 · 폴더를 만들어 세션 열기 | 완료 |
+| 5 확장 | Gemini 상태 표시, diff 보기 | |
 
 ## 알려진 점
 

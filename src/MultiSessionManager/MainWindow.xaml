@@ -17,6 +17,7 @@
             <MenuItem Header="{l:T menu.openFolder}" Click="OnOpenFolder" Icon="&#xE838;" />
             <MenuItem Tag="vault" Header="{l:T vault.toggle}" Click="OnToggleVault" IsCheckable="True" />
             <MenuItem Header="{l:T preset.save}" Click="OnSavePreset" Icon="&#xE734;" />
+            <MenuItem Tag="worktree" Header="{l:T worktree.menu}" Click="OnNewWorktree" Icon="&#xE8B7;" />
             <Separator />
             <MenuItem Header="{l:T menu.close}" Click="OnClose" Icon="&#xE711;" InputGestureText="Del" />
         </ContextMenu>

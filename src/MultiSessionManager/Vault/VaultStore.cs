@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text;
 
 namespace MultiSessionManager.Vault;
@@ -293,27 +292,8 @@ public sealed class VaultStore
 
         private static (int Code, string Output) Run(string root, params string[] args)
         {
-            try
-            {
-                var psi = new ProcessStartInfo("git") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
-                psi.ArgumentList.Add("-C");
-                psi.ArgumentList.Add(root);
-                foreach (var a in args) psi.ArgumentList.Add(a);
-                using var p = Process.Start(psi)!;
-                p.StandardInput.Close();
-                var output = p.StandardOutput.ReadToEndAsync();
-                p.StandardError.ReadToEndAsync();
-                if (!p.WaitForExit(15000))
-                {
-                    p.Kill(entireProcessTree: true);
-                    return (-1, "");
-                }
-                return (p.ExitCode, output.Result);
-            }
-            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
-            {
-                return (-1, "");
-            }
+            var r = global::MultiSessionManager.Git.GitCli.Run(root, TimeSpan.FromSeconds(15), args);
+            return (r.Code, r.Output);
         }
     }
 }
