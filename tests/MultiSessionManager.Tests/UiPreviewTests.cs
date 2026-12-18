@@ -1,4 +1,4 @@
-using System.Reflection;
+﻿using System.Reflection;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -56,6 +56,33 @@ public sealed class UiPreviewTests
         Save((FrameworkElement)new RenameDialog("API 서버").Content, 400, 190, "rename.png");
         Save((FrameworkElement)new ConfirmDialog("세션 닫기", "'API 서버' 을(를) 닫을까요?",
             "실행 중인 Claude 를 끝내고 목록에서 지웁니다. 대화 기록은 Claude 쪽에 남아 있어, 같은 폴더에서 claude --resume 으로 다시 열 수 있습니다.", "닫기").Content, 420, 190, "confirm.png");
+    });
+
+    // 공개판에 더한 창 셋을 한국어·영어로 그린다. 영어는 글이 길어 넘치는 곳이 없는지 보려는 것이다.
+    [UiPreviewFact]
+    public void Public_base_dialogs_in_both_languages() => OnSta(() =>
+    {
+        var clis = new List<CliInfo>
+        {
+            new("claude", "Claude Code", @"C:\Users\me\.local\bin\claude.exe", "2.1.0 (Claude Code)", true, "https://github.com/anthropics/claude-code"),
+            new("codex", "Codex CLI", @"C:\Users\me\AppData\Roaming\npm\codex.cmd", "codex-cli 0.40.0", false, "https://github.com/openai/codex"),
+            new("gemini", "Gemini CLI", null, null, false, "https://github.com/google-gemini/gemini-cli"),
+        };
+        foreach (var lang in new[] { "ko", "en" })
+        {
+            Environment.SetEnvironmentVariable("MSM_LANGUAGE", lang);
+            MultiSessionManager.Localization.Loc.Use(null);
+            Save((FrameworkElement)new SettingsDialog(new AppSettings(), @"C:\Users\me\AppData\Local\MultiSessionManager\sessions.json").Content, 520, 560, $"settings-{lang}.png");
+            var env = new EnvironmentDialog(welcome: true, null);
+            env.ShowResult(clis);
+            Save((FrameworkElement)env.Content, 560, 430, $"environment-{lang}.png");
+            var missing = new EnvironmentDialog(welcome: false, null);
+            missing.ShowResult([clis[0] with { Path = null, Version = null }, clis[1], clis[2]]);
+            Save((FrameworkElement)missing.Content, 560, 470, $"environment-missing-{lang}.png");
+            Save((FrameworkElement)new FeedbackDialog("v0.5.0", clis).Content, 620, 700, $"feedback-{lang}.png");
+        }
+        Environment.SetEnvironmentVariable("MSM_LANGUAGE", null);
+        MultiSessionManager.Localization.Loc.Use("ko");
     });
 
     private static string WriteState(params (string Title, string Dir)[] sessions)

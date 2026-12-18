@@ -62,9 +62,10 @@ public sealed class ClaudeAdapter : IAgentAdapter
         return Path.Combine(configDir, "projects");
     }
 
-    public static ClaudeAdapter? TryCreate()
+    /// <summary>설정에 경로가 있고 그 파일이 있으면 그것을, 아니면 PATH 에서 찾은 claude 를 쓴다.</summary>
+    public static ClaudeAdapter? TryCreate(string? configuredPath = null)
     {
-        var path = ExecutableLocator.Find("claude");
+        var path = configuredPath is not null && File.Exists(configuredPath) ? configuredPath : ExecutableLocator.Find("claude");
         return path is null ? null : new ClaudeAdapter(path);
     }
 

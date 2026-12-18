@@ -20,6 +20,9 @@ public static class AppLog
     public static string Directory =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MultiSessionManager", "logs");
 
+    /// <summary>오늘 기록 파일. 아직 아무것도 쓰지 않았으면 없을 수 있다.</summary>
+    public static string TodayFile => _path ?? Path.Combine(Directory, $"app-{DateTime.Now:yyyyMMdd}.log");
+
     public static void Info(string message) => Write("INFO", message);
 
     public static void Error(string message, Exception? ex = null) =>

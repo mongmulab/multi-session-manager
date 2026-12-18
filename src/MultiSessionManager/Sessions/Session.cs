@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using MultiSessionManager.Agents;
+using MultiSessionManager.Localization;
 using MultiSessionManager.Pty;
 
 namespace MultiSessionManager.Sessions;
@@ -108,18 +109,18 @@ public sealed class Session : INotifyPropertyChanged
 
     public string StatusText => Status switch
     {
-        SessionStatus.Idle => "대기",
-        SessionStatus.Starting => "시작 중",
+        SessionStatus.Idle => Loc.T("status.idle"),
+        SessionStatus.Starting => Loc.T("status.starting"),
         SessionStatus.Running => Activity switch
         {
-            AgentActivity.Working => "작업 중",
-            AgentActivity.Waiting => "입력 대기",
-            AgentActivity.NeedsInput => "확인 필요",
-            AgentActivity.Failed => "오류",
-            _ => "실행 중",
+            AgentActivity.Working => Loc.T("status.working"),
+            AgentActivity.Waiting => Loc.T("status.waiting"),
+            AgentActivity.NeedsInput => Loc.T("status.needsInput"),
+            AgentActivity.Failed => Loc.T("status.failed"),
+            _ => Loc.T("status.running"),
         },
-        SessionStatus.Exited => $"종료됨 {StatusDetail}".TrimEnd(),
-        SessionStatus.Failed => $"시작 실패 {StatusDetail}".TrimEnd(),
+        SessionStatus.Exited => Loc.F("status.exited", StatusDetail).TrimEnd(),
+        SessionStatus.Failed => Loc.F("status.startFailed", StatusDetail).TrimEnd(),
         _ => "",
     };
 

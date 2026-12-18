@@ -40,7 +40,7 @@ public sealed class TerminalBridge : IDisposable
     }
 
     /// <summary>WebView2 가 준비되면 붙이고 페이지를 연다.</summary>
-    public void Connect(CoreWebView2 web, string webRoot)
+    public void Connect(CoreWebView2 web, string webRoot, string language = "ko")
     {
         _web = web;
         _web.SetVirtualHostNameToFolderMapping(VirtualHost, webRoot, CoreWebView2HostResourceAccessKind.Deny);
@@ -50,7 +50,7 @@ public sealed class TerminalBridge : IDisposable
         _web.Settings.IsStatusBarEnabled = false;
         _web.Settings.IsZoomControlEnabled = false;
         _web.WebMessageReceived += OnMessage;
-        _web.Navigate($"https://{VirtualHost}/index.html");
+        _web.Navigate($"https://{VirtualHost}/index.html?lang={Uri.EscapeDataString(language)}");
     }
 
     /// <summary>읽기 스레드에서 불러도 된다.</summary>

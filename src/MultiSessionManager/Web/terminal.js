@@ -9,9 +9,19 @@
   const FitCtor = window.FitAddon.FitAddon || window.FitAddon;
   const Unicode11Ctor = window.Unicode11Addon.Unicode11Addon || window.Unicode11Addon;
 
+  // 화면 글자. 언어는 호스트가 주소(?lang=)로 알려 준다. 앱 쪽 표는 Localization/Strings.cs 에 있다.
+  const TEXT = {
+    ko: { emptyPane: '왼쪽 목록에서 세션을 고르면 이 칸에 열립니다.', emptyPage: '왼쪽에서 세션을 만들거나 고르세요.' },
+    en: { emptyPane: 'Pick a session from the list to open it in this pane.', emptyPage: 'Create or pick a session on the left.' },
+  };
+  const lang = new URLSearchParams(location.search).get('lang') === 'en' ? 'en' : 'ko';
+  const text = (key) => TEXT[lang][key];
+  document.documentElement.lang = lang;
+
   const GUTTER = 6;
   const panesEl = document.getElementById('panes');
   const emptyEl = document.getElementById('empty');
+  emptyEl.textContent = text('emptyPage');
   const gutterV = document.createElement('div');
   gutterV.className = 'gutter gutter-v';
   const gutterH = document.createElement('div');
@@ -117,7 +127,7 @@
     if (!placeholders[slot]) {
       const el = document.createElement('div');
       el.className = 'slot-empty';
-      el.textContent = '왼쪽 목록에서 세션을 고르면 이 칸에 열립니다.';
+      el.textContent = text('emptyPane');
       el.addEventListener('mousedown', () => post({ t: 'focus', slot }));
       panesEl.appendChild(el);
       placeholders[slot] = el;

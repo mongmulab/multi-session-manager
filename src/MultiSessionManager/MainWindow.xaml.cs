@@ -11,6 +11,7 @@ using System.Windows.Media;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Win32;
 using MultiSessionManager.Agents;
+using MultiSessionManager.Localization;
 using MultiSessionManager.Sessions;
 using MultiSessionManager.Terminal;
 
@@ -42,10 +43,10 @@ public partial class MainWindow : Window
         InitializeComponent();
         AppLog.Info($"창 구성 끝 · 목록 {SessionStore.DefaultPath()}");
 
-        var adapter = ClaudeAdapter.TryCreate();
+        var adapter = ClaudeAdapter.TryCreate(App.Settings.ClaudePath);
         if (adapter is null)
         {
-            _startupError = "PATH 에서 claude 를 찾지 못했습니다. Claude Code 를 설치한 뒤 다시 실행하세요.";
+            _startupError = Loc.T("main.noClaude");
         }
         else
         {
@@ -85,7 +86,7 @@ public partial class MainWindow : Window
         Loaded += OnLoaded;
         Closing += OnClosing;
         Activated += (_, _) => ClearAttention();
-        VersionText.Text = "v" + (Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "");
+        VersionText.Text = AppVersion;
         UpdateButtons();
         UpdateSummary();
         UpdateStoreInfo();
@@ -113,6 +114,9 @@ public partial class MainWindow : Window
         {
             SetStatus(_startupError!);
             NewButton.IsEnabled = false;
+            // claude 가 없으면 할 수 있는 일이 없다. 매번 환경 점검을 띄워 설치·경로 지정으로 안내한다.
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            ShowEnvironment(welcome: !App.Settings.WelcomeShown);
             return;
         }
 
@@ -126,11 +130,15 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             AppLog.Error("WebView2 실패", ex);
-            SetStatus("WebView2 런타임을 띄우지 못했습니다: " + ex.Message);
+            SetStatus(Loc.F("main.webviewFailed", ex.Message));
             return;
         }
 
-        _bridge.Connect(Web.CoreWebView2, Path.Combine(AppContext.BaseDirectory, "Web"));
+        _bridge.Connect(Web.CoreWebView2, Path.Combine(AppContext.BaseDirectory, "Web"), Loc.Language);
+
+        // 첫 실행 안내는 터미널 페이지를 띄워 둔 뒤에 연다. 뒤에서 세션이 먼저 준비된다.
+        if (!App.Settings.WelcomeShown && !SkipWelcome)
+            ShowEnvironment(welcome: true);
     }
 
     private void WireBridge()
@@ -155,8 +163,8 @@ public partial class MainWindow : Window
     {
         AppLog.Info("터미널 페이지 준비");
         SetStatus(_storeSource == StoreSource.ChosenMissing
-            ? $"고른 저장 위치가 지금 없어 기본 위치로 열었습니다 · {SessionStore.ReadPointer(SessionStore.PointerFile)}"
-            : $"세션 {_manager!.Sessions.Count}개 · 저장 위치 {_manager.StoreFile}");
+            ? Loc.F("main.storeMissing", SessionStore.ReadPointer(SessionStore.PointerFile))
+            : Loc.F("main.loaded", _manager!.Sessions.Count, _manager.StoreFile));
     }
 
     private void Attach(Session session)
@@ -164,7 +172,7 @@ public partial class MainWindow : Window
         session.Output += (s, text) => _bridge.QueueOutput(s.Id, text);
         session.Exited += (s, code) => Dispatcher.BeginInvoke(() =>
         {
-            _bridge.ShowExit(s.Id, $"프로세스 종료 · 코드 {code} · '다시 시작'을 누르면 같은 대화로 이어집니다");
+            _bridge.ShowExit(s.Id, Loc.F("main.exited", code));
             UpdateButtons();
         });
         session.PropertyChanged += (_, e) =>
@@ -278,13 +286,13 @@ public partial class MainWindow : Window
                 session.Resize(latest.Cols, latest.Rows);
 
             if (Layout.FocusedSessionId == session.Id)
-                SetStatus($"{session.Title}: {(resumed.Value ? "이전 대화를 이어서" : "새 대화로")} 시작했습니다 · {session.WorkingDirectory}");
+                SetStatus(Loc.F(resumed.Value ? "main.startedResume" : "main.startedNew", session.Title, session.WorkingDirectory));
         }
         catch (Exception ex)
         {
             AppLog.Error($"세션 시작 실패 {session.Id}", ex);
-            _bridge.ShowExit(session.Id, "시작 실패: " + ex.Message);
-            SetStatus($"{session.Title}: 시작하지 못했습니다 — {ex.Message}");
+            _bridge.ShowExit(session.Id, Loc.F("main.startFailedPane", ex.Message));
+            SetStatus(Loc.F("main.startFailed", session.Title, ex.Message));
         }
         UpdateButtons();
     }
@@ -292,7 +300,7 @@ public partial class MainWindow : Window
     private void OnNewSession(object? sender, RoutedEventArgs? e)
     {
         if (_manager is null) return;
-        var dialog = new OpenFolderDialog { Title = "세션을 열 폴더" };
+        var dialog = new OpenFolderDialog { Title = Loc.T("main.pickFolder") };
         if (Selected is { } current && Directory.Exists(current.WorkingDirectory))
             dialog.InitialDirectory = Path.GetDirectoryName(current.WorkingDirectory) ?? current.WorkingDirectory;
         if (dialog.ShowDialog(this) != true) return;
@@ -312,7 +320,7 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog() != true) return;
         _manager!.Rename(session, dialog.Value);
         if (session.IsRunning)
-            SetStatus("탭 이름을 바꿨습니다. Claude 입력칸 쪽 이름은 다음에 시작할 때 반영됩니다.");
+            SetStatus(Loc.T("main.renamed"));
     }
 
     private void OnRestart(object sender, RoutedEventArgs e)
@@ -326,7 +334,7 @@ public partial class MainWindow : Window
     {
         if (Selected is not { } session || !session.IsRunning) return;
         session.Stop();
-        _bridge.ShowExit(session.Id, "중지했습니다 · '다시 시작'을 누르면 같은 대화로 이어집니다");
+        _bridge.ShowExit(session.Id, Loc.T("main.stopped"));
         UpdateButtons();
     }
 
@@ -335,8 +343,8 @@ public partial class MainWindow : Window
         if (Selected is not { } session) return;
         if (session.IsRunning)
         {
-            if (!ConfirmDialog.Ask(this, "세션 닫기", $"'{session.Title}' 을(를) 닫을까요?",
-                    "실행 중인 Claude 를 끝내고 목록에서 지웁니다. 대화 기록은 Claude 쪽에 남아 있어, 같은 폴더에서 claude --resume 으로 다시 열 수 있습니다.", "닫기"))
+            if (!ConfirmDialog.Ask(this, Loc.T("main.closeTitle"), Loc.F("main.closeHeading", session.Title),
+                    Loc.T("main.closeBody"), Loc.T("close.name")))
                 return;
         }
         _manager!.Remove(session);
@@ -418,7 +426,7 @@ public partial class MainWindow : Window
     {
         if (!Directory.Exists(folder))
         {
-            SetStatus($"폴더가 없습니다: {folder}");
+            SetStatus(Loc.F("main.noFolder", folder));
             return;
         }
         Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
@@ -430,6 +438,12 @@ public partial class MainWindow : Window
         if (e.Key == Key.T && mods == (ModifierKeys.Control | ModifierKeys.Shift))
         {
             OnNewSession(null, null);
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.OemComma && mods == ModifierKeys.Control)
+        {
+            OpenSettings();
             e.Handled = true;
             return;
         }
@@ -488,11 +502,11 @@ public partial class MainWindow : Window
         }
         var note = _storeSource switch
         {
-            StoreSource.Environment => "\nMSM_STATE_FILE 로 정해져 있습니다",
-            StoreSource.ChosenMissing => "\n고른 위치가 지금 없어 기본 위치를 쓰는 중입니다",
+            StoreSource.Environment => Loc.T("store.envNote"),
+            StoreSource.ChosenMissing => Loc.T("store.missingNote"),
             _ => "",
         };
-        StoreButton.ToolTip = $"세션 목록 저장 위치\n{_manager.StoreFile}{note}";
+        StoreButton.ToolTip = Loc.F("store.tip", _manager.StoreFile, note);
     }
 
     // 상태줄 폴더 단추: 저장 위치 보기·바꾸기·되돌리기
@@ -503,12 +517,12 @@ public partial class MainWindow : Window
         var menu = new ContextMenu { PlacementTarget = StoreButton, Placement = PlacementMode.Top };
         menu.Items.Add(InfoEntry(_manager.StoreFile));
         menu.Items.Add(new Separator());
-        menu.Items.Add(MenuEntry("저장 위치 바꾸기…", "\uE8DE", canChange, OnChangeStore));
-        menu.Items.Add(MenuEntry("저장 폴더 열기", "\uE838", true, (_, _) => OpenInExplorer(Path.GetDirectoryName(_manager.StoreFile)!)));
-        menu.Items.Add(MenuEntry("기본 위치로 되돌리기", "\uE777", canChange && _storeSource != StoreSource.Default,
+        menu.Items.Add(MenuEntry(Loc.T("store.change"), "\uE8DE", canChange, OnChangeStore));
+        menu.Items.Add(MenuEntry(Loc.T("store.openFolder"), "\uE838", true, (_, _) => OpenInExplorer(Path.GetDirectoryName(_manager.StoreFile)!)));
+        menu.Items.Add(MenuEntry(Loc.T("store.reset"), "\uE777", canChange && _storeSource != StoreSource.Default,
             (_, _) => ChangeStore(SessionStore.DefaultFile)));
         if (!canChange)
-            menu.Items.Add(InfoEntry("MSM_STATE_FILE 로 정해져 있어 바꿀 수 없습니다"));
+            menu.Items.Add(InfoEntry(Loc.T("store.locked")));
         menu.IsOpen = true;
     }
 
@@ -524,7 +538,7 @@ public partial class MainWindow : Window
 
     private void OnChangeStore(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFolderDialog { Title = "세션 목록을 둘 폴더" };
+        var dialog = new OpenFolderDialog { Title = Loc.T("store.pickFolder") };
         var current = Path.GetDirectoryName(_manager!.StoreFile);
         if (Directory.Exists(current)) dialog.InitialDirectory = current;
         if (dialog.ShowDialog(this) != true) return;
@@ -546,10 +560,8 @@ public partial class MainWindow : Window
                 var existing = File.Exists(file) ? new SessionStore(file).Load().Sessions.Count : 0;
                 if (existing > 0)
                 {
-                    var open = ConfirmDialog.Choose(this, "저장 위치 바꾸기", $"그 폴더에 이미 세션 {existing}개짜리 목록이 있습니다.",
-                        "그 목록을 열면 앱을 다시 시작합니다. 지금 실행 중인 세션은 끝나고, 지금 목록은 지금 자리에 그대로 남습니다.\n" +
-                        "지금 목록으로 덮으면 그 자리의 목록은 옆에 .bak 파일로 남깁니다.",
-                        "그 목록 열기", "지금 목록으로 덮기");
+                    var open = ConfirmDialog.Choose(this, Loc.T("store.title"), Loc.F("store.existsHeading", existing),
+                        Loc.T("store.existsBody"), Loc.T("store.openThat"), Loc.T("store.overwrite"));
                     if (open is null) return;
                     if (open == true)
                     {
@@ -564,13 +576,87 @@ public partial class MainWindow : Window
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             AppLog.Error("저장 위치를 바꾸지 못했습니다", ex);
-            SetStatus($"저장 위치를 바꾸지 못했습니다: {ex.Message}");
+            SetStatus(Loc.F("store.failed", ex.Message));
             return;
         }
         _storeSource = SessionStore.SamePath(file, SessionStore.DefaultFile) ? StoreSource.Default : StoreSource.Chosen;
         AppLog.Info($"저장 위치 → {manager.StoreFile}");
         UpdateStoreInfo();
-        SetStatus($"세션 목록을 옮겼습니다 · {manager.StoreFile}");
+        SetStatus(Loc.F("store.moved", manager.StoreFile));
+    }
+
+    // 시험(E2E)은 첫 실행 안내 창에 막히지 않게 이 변수로 건너뛴다.
+    private static bool SkipWelcome => Environment.GetEnvironmentVariable("MSM_SKIP_WELCOME") == "1";
+
+    private static string AppVersion => "v" + (Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "");
+
+    // 마지막 환경 점검 결과. 피드백 창이 다시 점검하지 않고 쓴다.
+    private IReadOnlyList<CliInfo>? _lastProbe;
+
+    // 상태줄 톱니 단추: 설정 · 환경 점검 · 피드백 · 안내
+    private void OnAppMenu(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = AppMenuButton, Placement = PlacementMode.Top };
+        menu.Items.Add(MenuEntry(Loc.T("appmenu.settings"), "\uE713", true, (_, _) => OpenSettings()));
+        menu.Items.Add(MenuEntry(Loc.T("appmenu.environment"), "\uE9D9", true, (_, _) => ShowEnvironment(welcome: false)));
+        menu.Items.Add(MenuEntry(Loc.T("appmenu.feedback"), "\uED15", true, (_, _) => OpenFeedback()));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MenuEntry(Loc.T("appmenu.guide"), "\uE897", true,
+            (_, _) => Process.Start(new ProcessStartInfo(FeedbackReport.RepoUrl + "#readme") { UseShellExecute = true })));
+        menu.Items.Add(MenuEntry(Loc.T("appmenu.logs"), "\uE838", true, (_, _) =>
+        {
+            Directory.CreateDirectory(AppLog.Directory);
+            OpenInExplorer(AppLog.Directory);
+        }));
+        menu.IsOpen = true;
+    }
+
+    private void ShowEnvironment(bool welcome)
+    {
+        var dialog = new EnvironmentDialog(welcome, App.Settings.ClaudePath) { Owner = this };
+        dialog.ShowDialog();
+        _lastProbe = dialog.Result ?? _lastProbe;
+        if (welcome && !App.Settings.WelcomeShown)
+        {
+            App.Settings.WelcomeShown = true;
+            SaveSettings();
+        }
+        if (dialog.OpenSettings)
+            OpenSettings();
+    }
+
+    private void OpenSettings()
+    {
+        var dialog = new SettingsDialog(App.Settings, _manager?.StoreFile ?? SessionStore.DefaultPath()) { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+        if (!SaveSettings()) return;
+        if (!dialog.NeedsRestart) return;
+        if (ConfirmDialog.Ask(this, Loc.T("settings.restartTitle"), Loc.T("settings.restartHeading"), Loc.T("settings.restartBody"), Loc.T("settings.restartOk")))
+            RestartApp();
+        else
+            SetStatus(Loc.T("settings.saved"));
+    }
+
+    private bool SaveSettings()
+    {
+        try
+        {
+            App.Settings.Save(AppSettings.DefaultFile);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            AppLog.Error("설정을 저장하지 못했습니다", ex);
+            SetStatus(ex.Message);
+            return false;
+        }
+    }
+
+    private async void OpenFeedback()
+    {
+        // 점검한 적이 없으면 지금 한다(몇 초). 그 사이 창이 멈춘 것처럼 보이지 않게 뒤에서 돈다.
+        _lastProbe ??= await CliProbe.ProbeAllAsync(App.Settings.ClaudePath);
+        new FeedbackDialog(AppVersion, _lastProbe) { Owner = this }.ShowDialog();
     }
 
     // 새 앱을 띄우고 이 창을 닫는다. 새 앱은 이 프로세스가 세션을 다 정리하고 끝날 때까지 기다렸다 뜬다.
@@ -598,9 +684,9 @@ public partial class MainWindow : Window
             SummaryPanel.Children.Add(panel);
         }
         var running = sessions.Where(s => s.Status == SessionStatus.Running).ToList();
-        Add(running.Count(s => s.Activity == AgentActivity.NeedsInput), "확인 필요", "NeedsInputBrush");
-        Add(running.Count(s => s.Activity == AgentActivity.Working), "작업 중", "WorkingBrush");
-        Add(running.Count(s => s.Activity == AgentActivity.Waiting), "입력 대기", "WaitingBrush");
-        Add(running.Count(s => s.Activity == AgentActivity.Failed) + sessions.Count(s => s.Status == SessionStatus.Failed), "오류", "FailedBrush");
+        Add(running.Count(s => s.Activity == AgentActivity.NeedsInput), Loc.T("status.needsInput"), "NeedsInputBrush");
+        Add(running.Count(s => s.Activity == AgentActivity.Working), Loc.T("status.working"), "WorkingBrush");
+        Add(running.Count(s => s.Activity == AgentActivity.Waiting), Loc.T("status.waiting"), "WaitingBrush");
+        Add(running.Count(s => s.Activity == AgentActivity.Failed) + sessions.Count(s => s.Status == SessionStatus.Failed), Loc.T("status.failed"), "FailedBrush");
     }
 }
