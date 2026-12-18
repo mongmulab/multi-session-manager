@@ -204,6 +204,8 @@
                 <Button x:Name="AppMenuButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="24" Height="20" FontSize="12" Margin="6,0,0,0"
                         Content="&#xE713;" Click="OnAppMenu" ToolTip="{l:T appmenu.tip}" AutomationProperties.Name="{l:T appmenu.name}" />
                 <StackPanel x:Name="SummaryPanel" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" />
+                <Button x:Name="UpdateStatus" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Height="20" Width="Auto" Padding="6,0" Margin="10,0,0,0"
+                        FontFamily="{StaticResource UiFont}" FontSize="11" Foreground="{StaticResource AccentBrush}" Click="OnUpdateStatus" Visibility="Collapsed" />
                 <Button x:Name="VaultStatus" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Height="20" Width="Auto" Padding="6,0" Margin="10,0,0,0"
                         FontFamily="{StaticResource UiFont}" FontSize="11" Click="OnVaultStatus" Visibility="Collapsed" />
                 <TextBlock x:Name="StatusBar" Foreground="{StaticResource SubtleTextBrush}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
