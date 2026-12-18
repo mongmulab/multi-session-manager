@@ -340,6 +340,13 @@ public sealed class VaultLaunchTests : TempDirTest
     }
 
     [Theory]
+    [InlineData(@"C:\apps\MultiSessionManager.exe", @"C:\apps\MultiSessionManager.exe")]
+    [InlineData(@"C:\apps\msm.exe", @"C:\apps\msm.exe")]
+    [InlineData(@"C:\Program Files\dotnet\dotnet.exe", null)]
+    [InlineData(null, null)]
+    public void Server_executable(string? processPath, string? expected) => Assert.Equal(expected, VaultLaunch.ExecutableFrom(processPath));
+
+    [Theory]
     [InlineData(@"C:\a b\c", @"'C:\a b\c'")]
     [InlineData(@"C:\it's", "\"C:\\\\it's\"")]
     [InlineData("a\"b'c", "\"a\\\"b'c\"")]

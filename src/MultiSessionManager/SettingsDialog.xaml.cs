@@ -30,6 +30,7 @@ public partial class SettingsDialog : Window
         PathHint.Text = Loc.T("settings.pathHint");
         foreach (var cli in CliProbe.All)
             AddPathRow(cli.Kind, cli.Name, settings.PathFor(cli.Kind));
+        UpdateBox.IsChecked = settings.CheckForUpdates;
         _presets = settings.Presets.ToList();
         ShowPresets();
         VaultPathBox.Text = settings.VaultPath ?? "";
@@ -182,6 +183,7 @@ public partial class SettingsDialog : Window
             return;
         }
         _settings.Presets = _presets;
+        _settings.CheckForUpdates = UpdateBox.IsChecked == true;
         _settings.VaultPath = vaultPath;
         _settings.VaultMode = Vault.VaultOptions.ModeName(vaultMode);
         _settings.VaultInbox = string.IsNullOrWhiteSpace(VaultInboxBox.Text) ? null : VaultInboxBox.Text.Trim().Trim('/', '\\');

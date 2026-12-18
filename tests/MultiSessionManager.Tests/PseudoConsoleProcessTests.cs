@@ -138,7 +138,7 @@ public class PseudoConsoleProcessTests
         }
         finally
         {
-            Directory.Delete(dir, recursive: true);
+            DeleteQuietly(dir);
         }
     }
 
@@ -169,7 +169,7 @@ public class PseudoConsoleProcessTests
         }
         finally
         {
-            Directory.Delete(dir, recursive: true);
+            DeleteQuietly(dir);
         }
     }
 
@@ -193,6 +193,24 @@ public class PseudoConsoleProcessTests
         var ex = Assert.Throws<System.ComponentModel.Win32Exception>(() => PseudoConsoleProcess.Start(info));
         Assert.Contains("missing.exe", ex.Message);
         Assert.Equal(2, ex.NativeErrorCode); // ERROR_FILE_NOT_FOUND
+    }
+
+    // 자식이 끝난 직후에는 Windows 가 그 작업 폴더 핸들을 아직 쥐고 있을 때가 있다(CI 에서 한 번 실패).
+    // 지우기는 시험의 판정이 아니므로 잠깐 기다려 다시 해 보고, 끝내 못 지우면 남겨 둔다.
+    private static void DeleteQuietly(string dir)
+    {
+        for (var i = 0; i < 20; i++)
+        {
+            try
+            {
+                Directory.Delete(dir, recursive: true);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(100);
+            }
+        }
     }
 
     private static bool IsAlive(int pid)

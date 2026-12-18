@@ -10,7 +10,7 @@ Claude Code · Codex · Gemini CLI 를 여러 개 띄우면 PowerShell 창이 �
 
 ![세션 넷을 4칸으로 띄우고, 권한을 묻는 세션이 목록에 확인 필요로 뜬 화면](docs/images/main_status.png)
 
-> 지금은 0.4.1, 4단계(상태 표시·안정화)와 화면 정리까지 만든 상태입니다. Windows 10 1809 이상, Windows 전용입니다.
+> 지금은 0.5.0 입니다. Codex · Gemini CLI, 명령 팔레트, Obsidian vault 연결, 프리셋까지 들어 있습니다. Windows 10 1809 이상, Windows 전용입니다.
 
 ## 할 수 있는 것
 
@@ -64,6 +64,15 @@ Claude Code · Codex · Gemini CLI 를 여러 개 띄우면 PowerShell 창이 �
 - Gemini CLI 는 이 PC 에 설치돼 있지 않아 실제 실행으로는 확인하지 못했습니다. 인자와 기록 위치는 Gemini CLI 0.74.1 소스 기준입니다
 
 ## 설치와 실행
+
+### 받아서 쓰기
+
+[릴리스](https://github.com/mongmulab/multi-session-manager/releases) 에서 `MultiSessionManager-<버전>-win-x64.zip` 을 받아 아무 폴더에 풀고 `MultiSessionManager.exe` 를 켭니다. .NET 은 따로 설치하지 않아도 됩니다.
+
+- 실행 파일에 코드 서명이 없어 처음 켤 때 Windows SmartScreen 이 "알 수 없는 게시자" 로 막을 수 있습니다. **추가 정보 → 실행** 으로 엽니다. 받은 zip 이 릴리스에 적힌 SHA256 과 같은지 먼저 확인하세요(`Get-FileHash <zip>`)
+- 새 버전은 톱니 메뉴의 **새 버전 확인** 으로 봅니다. 설정에서 "켤 때 새 버전이 있는지 확인" 을 켜면 시작할 때 GitHub 에 최근 릴리스만 묻습니다(기본은 꺼짐). 앱이 직접 내려받거나 바꾸지는 않습니다. 새 zip 을 같은 폴더에 덮어 풀면 되고, 세션 목록과 설정은 그대로 남습니다
+
+### 소스에서 빌드
 
 필요한 것은 세 가지입니다.
 
@@ -163,7 +172,7 @@ WPF 창 (세션 목록 · 버튼)
 ## 시험
 
 ```powershell
-dotnet test                                                    # 208건(화면 그리기 4건은 MSM_UI_PREVIEW=1, 실제 Codex 1건은 MSM_CODEX_LIVE=1 일 때만). 실제 ConPTY 를 띄우는 시험, 100회 열고 닫기 포함
+dotnet test                                                    # 220건(화면 그리기 4건은 MSM_UI_PREVIEW=1, 실제 Codex 1건은 MSM_CODEX_LIVE=1 일 때만). 실제 ConPTY 를 띄우는 시험, 100회 열고 닫기 포함
 powershell -ExecutionPolicy Bypass -File tools/e2e/phase2.ps1   # 칸 분할 19가지
 powershell -ExecutionPolicy Bypass -File tools/e2e/phase3.ps1   # 창 복원·기동 시간 16가지
 powershell -ExecutionPolicy Bypass -File tools/e2e/plugins.ps1  # Claude 플러그인·훅·상태줄 8가지
@@ -204,6 +213,8 @@ E2E 는 칸을 바꿀 때마다 Claude 가 그린 가로줄 길이를 터미널 
 | 5.2 화면 1차 | 명령 팔레트, 세션 찾기(초성 포함), 확인 필요 알림 | 완료 |
 | 5.3 Obsidian vault | vault MCP 서버(같은 실행 파일), 읽기 전용 · 받은 편지함 · 양방향, 백업 · 기록 · git 커밋 | 완료 |
 | 5.4 배우기 · 프리셋 | 배우기 창(요령 · 단축키 · 문서), 세션 프리셋, 바깥 링크 utm 표시 | 완료 |
+| 5.5 공개 배포 | 새 버전 확인(켜야 동작, 내려받기 없음), 0.5.0 | 완료 |
+| | 코드 서명 · 자동 설치 | 인증서가 필요해 보류 |
 | 5 확장 | Codex · Gemini 상태 표시, Git Worktree, diff 보기 | |
 
 ## 알려진 점

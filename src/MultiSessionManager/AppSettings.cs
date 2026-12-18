@@ -36,6 +36,9 @@ public sealed class AppSettings
     /// <summary>vault 가 git 저장소면 AI 가 쓸 때마다 커밋을 남긴다.</summary>
     public bool VaultSnapshot { get; set; } = true;
 
+    /// <summary>켤 때 새 버전이 있는지 GitHub 에 묻는다. 기본은 끔(묻는 것도 바깥으로 나가는 요청이라 사용자가 켠다).</summary>
+    public bool CheckForUpdates { get; set; }
+
     /// <summary>자주 여는 세션(이름 · 폴더 · CLI).</summary>
     public List<Sessions.SessionPreset> Presets { get; set; } = [];
 

@@ -154,6 +154,64 @@ public partial class MainWindow : Window
         // 첫 실행 안내는 터미널 페이지를 띄워 둔 뒤에 연다. 뒤에서 세션이 먼저 준비된다.
         if (!App.Settings.WelcomeShown && !SkipWelcome)
             ShowEnvironment(welcome: true);
+
+        if (App.Settings.CheckForUpdates)
+            _ = CheckForUpdatesAsync(manual: false);
+    }
+
+    // ── 새 버전 확인 ──────────────────────────────────────
+
+    private Updates.UpdateChecker.Release? _update;
+
+    private static Version CurrentVersion => Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0, 0, 0);
+
+    /// <summary>manual 이면 결과를 상태줄에 알리고, 새 버전이 있으면 릴리스 페이지를 열지 묻는다.</summary>
+    private async Task CheckForUpdatesAsync(bool manual)
+    {
+        if (manual) SetStatus(Loc.T("update.checking"));
+        Updates.UpdateChecker.Release? release;
+        try
+        {
+            release = await Updates.UpdateChecker.CheckAsync(CurrentVersion);
+        }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or IOException)
+        {
+            AppLog.Info("새 버전 확인 실패: " + ex.Message);
+            if (manual) SetStatus(Loc.T("update.failed"));
+            return;
+        }
+        _update = release;
+        if (release is null)
+        {
+            UpdateStatus.Visibility = Visibility.Collapsed;
+            if (manual) SetStatus(Loc.F("update.latest", AppVersion));
+            return;
+        }
+        AppLog.Info($"새 버전 있음 {release.Tag}");
+        UpdateStatus.Content = Loc.F("update.available", release.Tag);
+        System.Windows.Automation.AutomationProperties.SetName(UpdateStatus, UpdateStatus.Content.ToString());
+        UpdateStatus.ToolTip = release.Url;
+        UpdateStatus.Visibility = Visibility.Visible;
+        if (manual) OnUpdateStatus(this, new RoutedEventArgs());
+    }
+
+    private void OnUpdateStatus(object sender, RoutedEventArgs e)
+    {
+        if (_update is not { } release) return;
+        if (ConfirmDialog.Ask(this, Loc.T("update.title"), Loc.F("update.heading2", release.Tag, AppVersion), Loc.T("update.body"), Loc.T("update.open")))
+            OpenUrl(release.Url);
+    }
+
+    private static void OpenUrl(string url)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            AppLog.Error("주소 열기 실패", ex);
+        }
     }
 
     private void WireBridge()
@@ -407,6 +465,7 @@ public partial class MainWindow : Window
         if (Selected is { } forPreset)
             items.Add(new PaletteItem("\uE734", Loc.T("preset.save"), forPreset.Title, "", "preset save", () => OnSavePreset(this, new RoutedEventArgs())));
         items.Add(new PaletteItem("\uE7BE", Loc.T("appmenu.learn"), "", "", "learn help tips shortcuts", OpenLearn));
+        items.Add(new PaletteItem("\uE895", Loc.T("update.check"), AppVersion, "", "update version release", () => _ = CheckForUpdatesAsync(manual: true)));
         items.Add(new PaletteItem("\uE721", Loc.T("search.name"), "", "Ctrl+F", "search find filter", () => { SearchBox.Focus(); SearchBox.SelectAll(); }));
         items.Add(new PaletteItem("\uE713", Loc.T("appmenu.settings").TrimEnd('…'), "", "Ctrl+,", "settings options", OpenSettings));
         items.Add(new PaletteItem("\uE9D9", Loc.T("appmenu.environment").TrimEnd('…'), "", "", "environment check cli", () => ShowEnvironment(welcome: false)));
@@ -955,6 +1014,7 @@ public partial class MainWindow : Window
         menu.Items.Add(MenuEntry(Loc.T("appmenu.guide"), "\uE897", true,
             (_, _) => Process.Start(new ProcessStartInfo(FeedbackReport.RepoUrl + "#readme") { UseShellExecute = true })));
         menu.Items.Add(MenuEntry(Loc.T("appmenu.learn"), "\uE7BE", true, (_, _) => OpenLearn()));
+        menu.Items.Add(MenuEntry(Loc.T("update.check"), "\uE895", true, (_, _) => _ = CheckForUpdatesAsync(manual: true)));
         menu.Items.Add(MenuEntry(Loc.T("appmenu.logs"), "\uE838", true, (_, _) => OpenLogsFolder()));
         menu.Items.Add(new Separator());
         // 메뉴가 다 닫힌 뒤에 연다. 닫히는 메뉴가 포커스를 돌려주며 팔레트를 비활성으로 만들지 않게.

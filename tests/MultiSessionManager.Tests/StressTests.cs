@@ -7,6 +7,8 @@ using Xunit.Abstractions;
 namespace MultiSessionManager.Tests;
 
 /// <summary>세션을 수없이 열고 닫아도 프로세스·핸들·스레드가 쌓이지 않는지(4단계 수용 기준: 100회 생성·삭제).</summary>
+/// <remarks>핸들 수는 프로세스 전체 값이라, 다른 시험(HTTP · git 프로세스 등)과 함께 돌면 그쪽 핸들까지 섞인다. 혼자 돈다.</remarks>
+[Collection(nameof(SoloCollection))]
 public sealed class StressTests(ITestOutputHelper output) : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "msm-stress-" + Guid.NewGuid().ToString("N"));
@@ -71,3 +73,7 @@ public sealed class StressTests(ITestOutputHelper output) : IDisposable
         Assert.True(after.Threads - before.Threads < 10, $"스레드가 {after.Threads - before.Threads}개 늘었다");
     }
 }
+
+/// <summary>다른 시험과 동시에 돌지 않는 시험 묶음.</summary>
+[CollectionDefinition(nameof(SoloCollection), DisableParallelization = true)]
+public sealed class SoloCollection;

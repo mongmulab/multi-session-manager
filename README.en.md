@@ -58,6 +58,15 @@ The server is this same executable run with `--vault-mcp`, so there is nothing e
 
 ## Install and run
 
+### Download
+
+Get `MultiSessionManager-<version>-win-x64.zip` from [Releases](https://github.com/mongmulab/multi-session-manager/releases), extract it anywhere and run `MultiSessionManager.exe`. No .NET install is needed.
+
+- The executable is not code-signed, so Windows SmartScreen may stop it the first time as an "unknown publisher". Choose **More info → Run anyway**. Check the zip against the SHA256 in the release notes first (`Get-FileHash <zip>`)
+- **Check for updates** in the gear menu looks for a new version. Turn on "Check for a new version at startup" in Settings to ask GitHub for the latest release at each start (off by default). The app never downloads or replaces itself; extract the new zip over the same folder and your sessions and settings are kept
+
+### Build from source
+
 | You need | Check |
 |---|---|
 | At least one of Claude Code, Codex, Gemini CLI (in PATH, or set its path in Settings) | `claude --version` / `codex --version` / `gemini --version` |
