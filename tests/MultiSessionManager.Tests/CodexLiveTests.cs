@@ -192,7 +192,7 @@ public sealed class CodexLiveTests
     }
 
     /// <summary>ConPTY 로 띄우고 출력을 모은다. 터미널 질의(커서 위치)에는 xterm 처럼 답한다.</summary>
-    private sealed class LiveTerminal : IDisposable
+    internal sealed class LiveTerminal : IDisposable
     {
         private readonly StringBuilder _raw = new();
         private readonly ProcessJob _job = new();

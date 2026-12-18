@@ -21,6 +21,9 @@ public sealed class AppSettings
     /// <summary>비어 있으면 PATH 에서 gemini 를 찾는다.</summary>
     public string? GeminiPath { get; set; }
 
+    /// <summary>비어 있으면 PATH, 그다음 %LOCALAPPDATA%\agy\bin 에서 agy 를 찾는다.</summary>
+    public string? AgyPath { get; set; }
+
     /// <summary>마지막으로 새 세션을 연 CLI. 새 세션 메뉴에서 맨 위에 둔다.</summary>
     public string? LastAgent { get; set; }
 
@@ -47,6 +50,7 @@ public sealed class AppSettings
         "claude" => ClaudePath,
         "codex" => CodexPath,
         "gemini" => GeminiPath,
+        "agy" => AgyPath,
         _ => null,
     };
 
@@ -57,6 +61,7 @@ public sealed class AppSettings
             case "claude": ClaudePath = path; break;
             case "codex": CodexPath = path; break;
             case "gemini": GeminiPath = path; break;
+            case "agy": AgyPath = path; break;
             default: throw new ArgumentOutOfRangeException(nameof(kind), kind, null);
         }
     }
