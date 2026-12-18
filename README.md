@@ -10,7 +10,7 @@ Claude Code · Codex · Gemini CLI 를 여러 개 띄우면 PowerShell 창이 �
 
 ![세션 넷을 4칸으로 띄우고, 권한을 묻는 세션이 목록에 확인 필요로 뜬 화면](docs/images/main_status.png)
 
-> 지금은 0.5.0 입니다. Codex · Gemini CLI, 명령 팔레트, Obsidian vault 연결, 프리셋까지 들어 있습니다. Windows 10 1809 이상, Windows 전용입니다.
+> 지금은 0.6.0 입니다. Codex · Gemini CLI(Codex 상태 표시 포함), 명령 팔레트, Obsidian vault 연결, 프리셋, 작업 트리 세션까지 들어 있습니다. Windows 10 1809 이상, Windows 전용입니다.
 
 ## 할 수 있는 것
 
@@ -218,6 +218,7 @@ E2E 는 칸을 바꿀 때마다 Claude 가 그린 가로줄 길이를 터미널 
 | | 코드 서명 · 자동 설치 | 인증서가 필요해 보류 |
 | 5.6 Codex 상태 표시 | 터미널 알림으로 입력 대기 · 확인 필요, Enter 로 작업 중 | 완료 |
 | 5.7 작업 트리 | git worktree 로 새 브랜치 · 폴더를 만들어 세션 열기 | 완료 |
+| 0.6.0 | 5.6 · 5.7 묶어 배포 | 완료 |
 | 5 확장 | Gemini 상태 표시, diff 보기 | |
 
 ## 알려진 점
