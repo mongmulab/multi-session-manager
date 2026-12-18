@@ -14,14 +14,10 @@
             <RadioButton x:Name="LangEn" GroupName="lang" Content="{l:T settings.languageEn}" Foreground="{StaticResource TextBrush}" />
         </StackPanel>
 
-        <TextBlock Text="{l:T settings.claudePath}" FontWeight="SemiBold" Margin="0,20,0,8" />
-        <DockPanel>
-            <Button DockPanel.Dock="Right" Content="{l:T common.browse}" MinWidth="90" Margin="8,0,0,0" Click="OnBrowse" />
-            <TextBox x:Name="ClaudePathBox" />
-        </DockPanel>
-        <TextBlock x:Name="ClaudePathHint" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0" />
-        <TextBlock x:Name="ClaudePathError" Foreground="{StaticResource FailedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed"
-                   Text="{l:T settings.claudePathMissing}" />
+        <TextBlock Text="{l:T settings.agentPaths}" FontWeight="SemiBold" Margin="0,20,0,2" />
+        <TextBlock x:Name="PathHint" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4" />
+        <!-- CLI 마다 한 줄: 이름 · 경로 칸 · [찾아보기] · 지금 PATH 에서 찾은 것. 코드에서 채운다. -->
+        <StackPanel x:Name="AgentPaths" />
 
         <TextBlock Text="{l:T settings.store}" FontWeight="SemiBold" Margin="0,20,0,6" />
         <TextBlock x:Name="StorePath" TextWrapping="Wrap" />

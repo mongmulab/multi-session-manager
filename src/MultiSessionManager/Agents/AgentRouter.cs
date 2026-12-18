@@ -1,0 +1,62 @@
+using MultiSessionManager.Localization;
+using MultiSessionManager.Sessions;
+
+namespace MultiSessionManager.Agents;
+
+/// <summary>
+/// 세션마다 <see cref="SessionRecord.Agent"/> 에 맞는 어댑터로 넘긴다. 이 PC 에 없는 CLI 의 세션은
+/// 목록에 그대로 두되, 띄우려 하면 무엇이 없는지 알려 주며 실패한다.
+/// </summary>
+public sealed class AgentRouter : IAgentAdapter
+{
+    private readonly List<IAgentAdapter> _adapters;
+
+    public AgentRouter(IEnumerable<IAgentAdapter> adapters) => _adapters = adapters.ToList();
+
+    public string Kind => "router";
+
+    /// <summary>쓸 수 있는 CLI, 넣은 순서대로.</summary>
+    public IReadOnlyList<string> Kinds => _adapters.Select(a => a.Kind).ToList();
+
+    public bool IsEmpty => _adapters.Count == 0;
+
+    public IAgentAdapter? For(string kind) =>
+        _adapters.FirstOrDefault(a => string.Equals(a.Kind, kind, StringComparison.OrdinalIgnoreCase));
+
+    private IAgentAdapter Require(SessionRecord session) =>
+        For(session.Agent) ?? throw new InvalidOperationException(Loc.F("main.agentMissing", DisplayName(session.Agent)));
+
+    public void Initialize(SessionRecord session) => Require(session).Initialize(session);
+
+    public AgentLaunch Prepare(SessionRecord session, int columns, int rows) => Require(session).Prepare(session, columns, rows);
+
+    public bool HasConversation(SessionRecord session) => For(session.Agent)?.HasConversation(session) ?? false;
+
+    public bool NeedsBinding(SessionRecord session) => For(session.Agent)?.NeedsBinding(session) ?? false;
+
+    public bool Bind(SessionRecord session, IReadOnlySet<string> claimed) => For(session.Agent)?.Bind(session, claimed) ?? false;
+
+    /// <summary>화면에 쓰는 이름. 모르는 값은 그대로 보여 준다.</summary>
+    public static string DisplayName(string kind) =>
+        CliProbe.All.FirstOrDefault(k => string.Equals(k.Kind, kind, StringComparison.OrdinalIgnoreCase))?.Name ?? kind;
+
+    /// <summary>목록에 붙이는 짧은 이름.</summary>
+    public static string ShortName(string kind) => kind.ToLowerInvariant() switch
+    {
+        "claude" => "Claude",
+        "codex" => "Codex",
+        "gemini" => "Gemini",
+        _ => kind,
+    };
+
+    /// <summary>설정의 경로(없으면 PATH)로 찾을 수 있는 CLI 만 담는다. Claude 는 따로 돌려줘 Hook 을 붙인다.</summary>
+    public static (AgentRouter Router, ClaudeAdapter? Claude) FromSettings(AppSettings settings)
+    {
+        var claude = ClaudeAdapter.TryCreate(settings.PathFor("claude"));
+        var list = new List<IAgentAdapter>();
+        if (claude is not null) list.Add(claude);
+        if (CodexAdapter.TryCreate(settings.PathFor("codex")) is { } codex) list.Add(codex);
+        if (GeminiAdapter.TryCreate(settings.PathFor("gemini")) is { } gemini) list.Add(gemini);
+        return (new AgentRouter(list), claude);
+    }
+}

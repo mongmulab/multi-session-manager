@@ -2,17 +2,17 @@
 
 [한국어](README.md)
 
-Run several Claude Code sessions and you quickly end up with five or six terminal windows.
+Run several Claude Code, Codex or Gemini CLI sessions and you quickly end up with five or six terminal windows.
 This app gathers them into one window with a session list. Each session has a name and a folder,
 and it continues **the same conversation** after you close and reopen the app.
 
 ![Four sessions in a 2 x 2 layout; one is asking for permission and shows "Needs approval" in the list](docs/images/main_status.png)
 
-> Windows 10 1809 or later only. Codex and Gemini CLI support is planned.
+> Windows 10 1809 or later only.
 
 ## Features
 
-- Open a Claude Code session in any folder. Each session runs in its own ConPTY terminal
+- Open a **Claude Code, Codex or Gemini CLI** session in any folder. With more than one installed, the New button asks which one, and the list shows it. Each session runs in its own ConPTY terminal
 - Status in the list and pane headers: **Working** (blue), **Waiting for input** (green), **Needs approval** (orange), **Error** (red), reported through Claude Code hooks rather than by reading the screen
 - A **New** badge marks sessions that finished or started waiting while you were looking elsewhere
 - 1, 2 or 4 panes with draggable dividers; window position, layout and conversations come back on restart
@@ -22,11 +22,23 @@ and it continues **the same conversation** after you close and reopen the app.
 - On first launch, an **environment check** shows which of Claude Code, Codex and Gemini CLI are installed
 - **Send feedback** from the gear button: it previews exactly what will be sent and opens a GitHub issue page. The app itself sends nothing
 
+### Differences between CLIs
+
+| | Resume | Live status (working, needs approval) |
+|---|---|---|
+| Claude Code | The app picks the conversation ID and resumes with `--resume` | Yes (hooks) |
+| Codex CLI | Codex does not accept an ID up front. After your first prompt the app finds the conversation Codex recorded in `~/.codex/sessions` for the same folder and binds it; later launches use `codex resume <ID>` | Not yet (shows Running only) |
+| Gemini CLI | The app passes `--session-id` and resumes with `--resume` | Not yet (shows Running only) |
+
+- If you start two Codex sessions in the **same folder at almost the same moment**, their conversations may be bound the wrong way round. Once bound, they stay put
+- A Codex session closed before any prompt has no record, so it starts a new conversation next time
+- Gemini CLI was not installed on the development PC, so it has not been run for real. Its arguments and record location follow the Gemini CLI 0.74.1 source
+
 ## Install and run
 
 | You need | Check |
 |---|---|
-| Claude Code (`claude` in PATH, or set its path in Settings) | `claude --version` |
+| At least one of Claude Code, Codex, Gemini CLI (in PATH, or set its path in Settings) | `claude --version` / `codex --version` / `gemini --version` |
 | .NET 9 SDK | `dotnet --list-sdks` |
 | WebView2 runtime (built into Windows 11) | |
 

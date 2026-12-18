@@ -10,16 +10,6 @@ namespace MultiSessionManager.Agents;
 /// </summary>
 public sealed class ClaudeAdapter : IAgentAdapter
 {
-    // 이 앱을 Claude Code 안에서 띄웠을 때 물려받는, 바깥 세션에 묶인 값. 남겨 두면 자식 claude 가
-    // 자기를 중첩 실행이나 바깥 세션의 일부로 여긴다. 사용자 설정용 CLAUDE_CODE_* (예: GIT_BASH_PATH)는 건드리지 않는다.
-    internal static readonly string[] StrippedVariables =
-    [
-        "CLAUDECODE", "AI_AGENT", "CLAUDE_PID", "CLAUDE_EFFORT",
-        "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT", "CLAUDE_CODE_EXECPATH",
-        "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ATTENDED",
-        "CLAUDE_CODE_BRIDGE_SESSION_ID", "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN",
-    ];
-
     private readonly string _executable;
     private readonly string _projectsDirectory;
     private readonly Func<Dictionary<string, string>> _baseEnvironment;
@@ -65,7 +55,7 @@ public sealed class ClaudeAdapter : IAgentAdapter
     /// <summary>설정에 경로가 있고 그 파일이 있으면 그것을, 아니면 PATH 에서 찾은 claude 를 쓴다.</summary>
     public static ClaudeAdapter? TryCreate(string? configuredPath = null)
     {
-        var path = configuredPath is not null && File.Exists(configuredPath) ? configuredPath : ExecutableLocator.Find("claude");
+        var path = AgentProcess.Locate("claude", configuredPath);
         return path is null ? null : new ClaudeAdapter(path);
     }
 
@@ -89,12 +79,7 @@ public sealed class ClaudeAdapter : IAgentAdapter
     public AgentLaunch Prepare(SessionRecord session, int columns, int rows)
     {
         var resumes = HasConversation(session);
-        var env = _baseEnvironment();
-        foreach (var name in StrippedVariables)
-            env.Remove(name);
-        // 터미널 색·유니코드 처리를 xterm.js 기준으로 맞춘다.
-        env["TERM"] = "xterm-256color";
-        env["COLORTERM"] = "truecolor";
+        var env = AgentProcess.Environment(_baseEnvironment);
 
         var args = BuildArguments(session, resumes).ToList();
         if (Hooks is not null)
@@ -105,16 +90,7 @@ public sealed class ClaudeAdapter : IAgentAdapter
             File.WriteAllText(path, HookSettingsJson(Hooks.UrlFor(session.Id)));
             args.AddRange(["--settings", path]);
         }
-        // Ctrl+C: 입력 중이면 지우고, 답하는 중이면 멈추고, 빈 입력에서 두 번이면 나간다. 세 번이면 어느 경우든 나간다.
-        IReadOnlyList<string> quit = ["\u0003", "\u0003", "\u0003"];
-        if (ExecutableLocator.NeedsCmdShell(_executable))
-        {
-            var comspec = Environment.GetEnvironmentVariable("ComSpec") ?? @"C:\Windows\System32\cmd.exe";
-            // cmd /s /c "...": 바깥 따옴표 한 쌍만 벗기고 나머지는 그대로 둔다.
-            var inner = CommandLine.Build(_executable, args);
-            return new AgentLaunch(new PtyStartInfo(comspec, ["/d", "/s", "/c", inner], session.WorkingDirectory, env, columns, rows, quit), resumes);
-        }
-        return new AgentLaunch(new PtyStartInfo(_executable, args, session.WorkingDirectory, env, columns, rows, quit), resumes);
+        return new AgentLaunch(AgentProcess.StartInfo(_executable, args, session.WorkingDirectory, env, columns, rows), resumes);
     }
 
     public bool HasConversation(SessionRecord session) =>

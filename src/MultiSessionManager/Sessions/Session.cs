@@ -45,6 +45,9 @@ public sealed class Session : INotifyPropertyChanged
 
     public string WorkingDirectory => Record.WorkingDirectory;
 
+    /// <summary>목록에 붙이는 CLI 이름(Claude · Codex · Gemini).</summary>
+    public string AgentLabel => AgentRouter.ShortName(Record.Agent);
+
     public SessionStatus Status
     {
         get => _status;

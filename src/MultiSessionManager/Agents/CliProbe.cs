@@ -21,20 +21,18 @@ public static class CliProbe
     public static readonly Known[] All =
     [
         new("claude", "Claude Code", true, "https://github.com/anthropics/claude-code"),
-        new("codex", "Codex CLI", false, "https://github.com/openai/codex"),
-        new("gemini", "Gemini CLI", false, "https://github.com/google-gemini/gemini-cli"),
+        new("codex", "Codex CLI", true, "https://github.com/openai/codex"),
+        new("gemini", "Gemini CLI", true, "https://github.com/google-gemini/gemini-cli"),
     ];
 
     public static readonly TimeSpan VersionTimeout = TimeSpan.FromSeconds(8);
 
-    /// <summary>셋을 나란히 본다. claudePath 가 있으면 claude 는 그 파일을 쓴다.</summary>
-    public static async Task<IReadOnlyList<CliInfo>> ProbeAllAsync(string? claudePath)
+    /// <summary>셋을 나란히 본다. 설정에 경로가 있고 그 파일이 있으면 그것을 쓴다.</summary>
+    public static async Task<IReadOnlyList<CliInfo>> ProbeAllAsync(Func<string, string?>? configuredPath = null)
     {
         var tasks = All.Select(k => Task.Run(() =>
         {
-            var path = k.Kind == "claude" && claudePath is not null && File.Exists(claudePath)
-                ? claudePath
-                : ExecutableLocator.Find(k.Kind);
+            var path = AgentProcess.Locate(k.Kind, configuredPath?.Invoke(k.Kind));
             var version = path is null ? null : ReadVersion(path, VersionTimeout);
             return new CliInfo(k.Kind, k.Name, path, version, k.Supported, k.InstallUrl);
         }));
