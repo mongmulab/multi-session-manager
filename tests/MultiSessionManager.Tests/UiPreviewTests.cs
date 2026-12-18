@@ -58,6 +58,51 @@ public sealed class UiPreviewTests
             "실행 중인 Claude 를 끝내고 목록에서 지웁니다. 대화 기록은 Claude 쪽에 남아 있어, 같은 폴더에서 claude --resume 으로 다시 열 수 있습니다.", "닫기").Content, 420, 190, "confirm.png");
     });
 
+    // 변경 보기 창: 임시 저장소에 수정 · 삭제 · 새 파일을 만들고 창을 화면 밖에 띄워 그린다.
+    [UiPreviewFact]
+    public void Diff_window() => OnSta(() =>
+    {
+        var repo = Path.Combine(Out, "diff-repo");
+        if (Directory.Exists(repo))
+        {
+            foreach (var f in Directory.EnumerateFiles(repo, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
+            Directory.Delete(repo, recursive: true);
+        }
+        Directory.CreateDirectory(repo);
+        void Git(params string[] args) => Assert.True(MultiSessionManager.Git.GitCli.Run(repo, args).Ok, string.Join(" ", args));
+        Git("init", "-q");
+        Git("config", "user.name", "t");
+        Git("config", "user.email", "t@example.com");
+        Git("config", "core.autocrlf", "false");
+        File.WriteAllText(Path.Combine(repo, "Program.cs"), "using System;\n\nclass Program\n{\n    static void Main()\n    {\n        Console.WriteLine(\"hello\");\n    }\n}\n");
+        File.WriteAllText(Path.Combine(repo, "README.md"), "# demo\n");
+        Git("add", "-A");
+        Git("commit", "-q", "-m", "init");
+        File.WriteAllText(Path.Combine(repo, "Program.cs"), "using System;\n\nclass Program\n{\n    static void Main(string[] args)\n    {\n        Console.WriteLine($\"hello {args.Length}\");\n    }\n}\n");
+        File.Delete(Path.Combine(repo, "README.md"));
+        File.WriteAllText(Path.Combine(repo, "메모.md"), "# 작업 메모\n- 변경 보기 창 확인\n");
+
+        foreach (var lang in new[] { "ko", "en" })
+        {
+            Environment.SetEnvironmentVariable("MSM_LANGUAGE", lang);
+            MultiSessionManager.Localization.Loc.Use(null);
+            var dialog = new DiffDialog(repo, "demo") { Left = -4000, Top = 0, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual };
+            dialog.Show();
+            var deadline = DateTime.UtcNow.AddSeconds(15);
+            while (DateTime.UtcNow < deadline && dialog.DiffLines.Items.Count == 0)
+            {
+                Pump();
+                Thread.Sleep(50);
+            }
+            Assert.Equal(3, dialog.FileList.Items.Count);
+            Assert.NotEmpty(dialog.DiffLines.Items);
+            Save((FrameworkElement)dialog.Content, 980, 560, $"diff-{lang}.png");
+            dialog.Close();
+        }
+        Environment.SetEnvironmentVariable("MSM_LANGUAGE", null);
+        MultiSessionManager.Localization.Loc.Use(null);
+    });
+
     // 공개판에 더한 창 셋을 한국어·영어로 그린다. 영어는 글이 길어 넘치는 곳이 없는지 보려는 것이다.
     [UiPreviewFact]
     public void Public_base_dialogs_in_both_languages() => OnSta(() =>
