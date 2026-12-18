@@ -1,0 +1,158 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using MultiSessionManager.Sessions;
+
+namespace MultiSessionManager.Agents;
+
+/// <summary>
+/// Antigravity CLI(<c>agy</c>, Gemini 기반) 어댑터.
+/// agy 는 새 대화의 ID 를 미리 받지 않는다. Codex 처럼 그냥 띄운 뒤, agy 가 남긴 대화 파일
+/// (<c>~/.gemini/antigravity-cli/conversations/&lt;ID&gt;.db</c>)에서 띄운 뒤에 생기고 같은 폴더에서 시작한 것을 찾아 묶는다.
+/// 묶은 뒤에는 <c>agy --conversation &lt;ID&gt;</c> 로 이어 간다.
+/// </summary>
+public sealed class AgyAdapter : IAgentAdapter
+{
+    private readonly string _executable;
+    private readonly string _conversationsDirectory;
+    private readonly Func<Dictionary<string, string>> _baseEnvironment;
+
+    public string Kind => "agy";
+
+    public AgyAdapter(string executable, string? conversationsDirectory = null, Func<Dictionary<string, string>>? baseEnvironment = null)
+    {
+        _executable = executable;
+        _conversationsDirectory = conversationsDirectory ?? DefaultConversationsDirectory();
+        _baseEnvironment = baseEnvironment ?? Pty.EnvironmentBlock.FromCurrentProcess;
+    }
+
+    public static string DefaultConversationsDirectory() =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".gemini", "antigravity-cli", "conversations");
+
+    /// <summary>PATH 에 없으면 설치 기본 위치(<c>%LOCALAPPDATA%\agy\bin\agy.exe</c>)도 본다.</summary>
+    public static string? Locate(string? configuredPath = null)
+    {
+        if (AgentProcess.Locate("agy", configuredPath) is { } found) return found;
+        var fallback = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "agy", "bin", "agy.exe");
+        return File.Exists(fallback) ? fallback : null;
+    }
+
+    public static AgyAdapter? TryCreate(string? configuredPath = null) =>
+        Locate(configuredPath) is { } path ? new AgyAdapter(path) : null;
+
+    public void Initialize(SessionRecord session) => session.AgentSessionId = "";
+
+    public bool NeedsBinding(SessionRecord session) => string.IsNullOrEmpty(session.AgentSessionId);
+
+    public bool Bind(SessionRecord session, IReadOnlySet<string> claimed)
+    {
+        if (!NeedsBinding(session) || session.LastStartedAt is not { } since) return false;
+        var id = AgyConversationLocator.FindNew(_conversationsDirectory, session.WorkingDirectory, since, claimed);
+        if (id is null) return false;
+        session.AgentSessionId = id;
+        return true;
+    }
+
+    public bool HasConversation(SessionRecord session) =>
+        !NeedsBinding(session) && AgyConversationLocator.Find(_conversationsDirectory, session.AgentSessionId) is not null;
+
+    internal static IReadOnlyList<string> BuildArguments(SessionRecord session, bool resumes) =>
+        resumes ? ["--conversation", session.AgentSessionId] : [];
+
+    public AgentLaunch Prepare(SessionRecord session, int columns, int rows)
+    {
+        var resumes = HasConversation(session);
+        if (!resumes && !NeedsBinding(session))
+            session.AgentSessionId = "";
+        var env = AgentProcess.Environment(_baseEnvironment);
+        return new AgentLaunch(AgentProcess.StartInfo(_executable, BuildArguments(session, resumes), session.WorkingDirectory, env, columns, rows), resumes);
+    }
+}
+
+/// <summary>
+/// agy 대화 파일 찾기. 파일은 SQLite 이고 메타데이터(protobuf) 안에 작업 폴더가 <c>file:///…</c> URI 로 들어 있다.
+/// 형식을 해석하지 않고 바이트에서 URI 만 골라낸다(새 대화는 아직 -wal 쪽에 있을 수 있어 둘 다 본다).
+/// </summary>
+public static partial class AgyConversationLocator
+{
+    internal static readonly TimeSpan Slack = TimeSpan.FromSeconds(30);
+
+    /// <summary>한 파일에서 읽는 최대 크기. 메타데이터는 대화 초반에 쓰인다.</summary>
+    private const int MaxBytes = 8 * 1024 * 1024;
+
+    [GeneratedRegex(@"file:///[A-Za-z0-9%:/._~!$&'()*+,;=@-]+")]
+    private static partial Regex UriPattern();
+
+    public static string? Find(string directory, string id)
+    {
+        if (!Guid.TryParse(id, out _)) return null;
+        var file = Path.Combine(directory, id + ".db");
+        return File.Exists(file) ? file : null;
+    }
+
+    /// <summary><paramref name="since"/> 뒤에 생기고 <paramref name="workingDirectory"/> 를 작업 폴더로 가진, 다른 세션이 갖지 않은 가장 이른 대화.</summary>
+    public static string? FindNew(string directory, string workingDirectory, DateTimeOffset since, IReadOnlySet<string> claimed)
+    {
+        if (!Directory.Exists(directory)) return null;
+        var from = (since - Slack).UtcDateTime;
+        (string Id, DateTime Created)? best = null;
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(directory, "*.db"))
+            {
+                var id = Path.GetFileNameWithoutExtension(file);
+                if (!Guid.TryParse(id, out _) || claimed.Contains(id)) continue;
+                var created = File.GetCreationTimeUtc(file);
+                if (created < from) continue;
+                if (!Workspaces(file).Any(w => CodexSessionLocator.SamePath(w, workingDirectory))) continue;
+                if (best is null || created < best.Value.Created) best = (id, created);
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return best?.Id;
+    }
+
+    /// <summary>대화 파일(과 -wal)에 적힌 작업 폴더들.</summary>
+    public static IReadOnlyList<string> Workspaces(string dbFile)
+    {
+        var found = new List<string>();
+        foreach (var file in new[] { dbFile, dbFile + "-wal" })
+            foreach (var path in PathsIn(ReadBytes(file)))
+                if (!found.Contains(path, StringComparer.OrdinalIgnoreCase)) found.Add(path);
+        return found;
+    }
+
+    internal static IEnumerable<string> PathsIn(byte[] bytes)
+    {
+        if (bytes.Length == 0) yield break;
+        // URI 는 ASCII 라 Latin1 로 바이트를 그대로 글자로 옮겨 찾는다.
+        var text = Encoding.Latin1.GetString(bytes);
+        foreach (Match m in UriPattern().Matches(text))
+        {
+            string? path = null;
+            try
+            {
+                var uri = new Uri(m.Value.TrimEnd('/', '.', ','));
+                if (uri.IsFile && Path.IsPathFullyQualified(uri.LocalPath)) path = uri.LocalPath;
+            }
+            catch (UriFormatException) { }
+            if (path is not null) yield return path;
+        }
+    }
+
+    private static byte[] ReadBytes(string file)
+    {
+        try
+        {
+            if (!File.Exists(file)) return [];
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var buffer = new byte[Math.Min(stream.Length, MaxBytes)];
+            var read = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
+            return read == buffer.Length ? buffer : buffer[..read];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+}

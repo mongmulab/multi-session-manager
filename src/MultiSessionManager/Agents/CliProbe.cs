@@ -23,6 +23,7 @@ public static class CliProbe
         new("claude", "Claude Code", true, "https://github.com/anthropics/claude-code"),
         new("codex", "Codex CLI", true, "https://github.com/openai/codex"),
         new("gemini", "Gemini CLI", true, "https://github.com/google-gemini/gemini-cli"),
+        new("agy", "Antigravity CLI (agy)", true, "https://antigravity.google/docs/cli/install"),
     ];
 
     public static readonly TimeSpan VersionTimeout = TimeSpan.FromSeconds(8);
@@ -32,7 +33,7 @@ public static class CliProbe
     {
         var tasks = All.Select(k => Task.Run(() =>
         {
-            var path = AgentProcess.Locate(k.Kind, configuredPath?.Invoke(k.Kind));
+            var path = k.Kind == "agy" ? AgyAdapter.Locate(configuredPath?.Invoke(k.Kind)) : AgentProcess.Locate(k.Kind, configuredPath?.Invoke(k.Kind));
             var version = path is null ? null : ReadVersion(path, VersionTimeout);
             return new CliInfo(k.Kind, k.Name, path, version, k.Supported, k.InstallUrl);
         }));
