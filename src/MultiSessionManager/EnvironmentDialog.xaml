@@ -39,7 +39,7 @@
             </ItemsControl>
         </Border>
 
-        <TextBlock x:Name="Warning" Text="{l:T env.claudeRequired}" Foreground="{StaticResource NeedsInputBrush}" TextWrapping="Wrap" Margin="0,12,0,0" Visibility="Collapsed" />
+        <TextBlock x:Name="Warning" Text="{l:T env.agentRequired}" Foreground="{StaticResource NeedsInputBrush}" TextWrapping="Wrap" Margin="0,12,0,0" Visibility="Collapsed" />
         <TextBlock Text="{l:T env.privacy}" Foreground="{StaticResource MutedTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,12,0,0" />
 
         <DockPanel Margin="0,18,0,0">

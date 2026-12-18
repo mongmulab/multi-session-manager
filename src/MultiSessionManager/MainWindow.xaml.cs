@@ -21,6 +21,9 @@ public partial class MainWindow : Window
 {
     private readonly SessionManager? _manager;
     private readonly string? _startupError;
+    private readonly AgentRouter _router;
+    private readonly System.Windows.Threading.DispatcherTimer? _bindTimer;
+    private bool _binding;
 
     // 목록 파일을 어디서 찾았는지. 상태줄 단추의 안내와 "바꾸기" 가능 여부를 정한다.
     private StoreSource _storeSource;
@@ -43,10 +46,12 @@ public partial class MainWindow : Window
         InitializeComponent();
         AppLog.Info($"창 구성 끝 · 목록 {SessionStore.DefaultPath()}");
 
-        var adapter = ClaudeAdapter.TryCreate(App.Settings.ClaudePath);
-        if (adapter is null)
+        var (router, claude) = AgentRouter.FromSettings(App.Settings);
+        _router = router;
+        AppLog.Info("쓸 수 있는 CLI: " + (router.IsEmpty ? "없음" : string.Join(", ", router.Kinds)));
+        if (router.IsEmpty)
         {
-            _startupError = Loc.T("main.noClaude");
+            _startupError = Loc.T("main.noAgent");
         }
         else
         {
@@ -58,7 +63,7 @@ public partial class MainWindow : Window
             {
                 _hooks = new HookServer();
                 _hooks.Received += (id, activity) => Dispatcher.BeginInvoke(() => OnHook(id, activity));
-                adapter.Hooks = _hooks;
+                if (claude is not null) claude.Hooks = _hooks;
                 AppLog.Info($"Hook 수신 127.0.0.1:{_hooks.Port}");
             }
             catch (Exception ex)
@@ -68,7 +73,7 @@ public partial class MainWindow : Window
 
             var (storeFile, storeSource) = SessionStore.Locate();
             _storeSource = storeSource;
-            _manager = new SessionManager(new SessionStore(storeFile), adapter);
+            _manager = new SessionManager(new SessionStore(storeFile), router);
             _manager.Load();
             WireBridge();
             foreach (var session in _manager.Sessions)
@@ -80,6 +85,11 @@ public partial class MainWindow : Window
             SessionList.ItemsSource = _manager.Sessions;
             _manager.Sessions.CollectionChanged += (_, _) => UpdateSummary();
             PushLayout();
+
+            // Codex 는 대화 ID 를 띄운 뒤에야 알 수 있다. 떠 있는 동안 가끔 기록을 보고 묶어 둔다(앱이 갑자기 꺼져도 이어 가게).
+            _bindTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+            _bindTimer.Tick += async (_, _) => await BindRunningAsync();
+            _bindTimer.Start();
         }
 
         SourceInitialized += OnSourceInitialized;
@@ -170,10 +180,11 @@ public partial class MainWindow : Window
     private void Attach(Session session)
     {
         session.Output += (s, text) => _bridge.QueueOutput(s.Id, text);
-        session.Exited += (s, code) => Dispatcher.BeginInvoke(() =>
+        session.Exited += (s, code) => Dispatcher.BeginInvoke(async () =>
         {
             _bridge.ShowExit(s.Id, Loc.F("main.exited", code));
             UpdateButtons();
+            await BindSafelyAsync(s);
         });
         session.PropertyChanged += (_, e) =>
         {
@@ -185,6 +196,33 @@ public partial class MainWindow : Window
                     UpdateSummary();
                 });
         };
+    }
+
+    private async Task BindRunningAsync()
+    {
+        if (_manager is null || _binding) return;
+        _binding = true;
+        try
+        {
+            foreach (var session in _manager.Sessions.Where(s => s.IsRunning && _manager.NeedsBinding(s)).ToList())
+                await BindSafelyAsync(session);
+        }
+        finally
+        {
+            _binding = false;
+        }
+    }
+
+    private async Task BindSafelyAsync(Session session)
+    {
+        try
+        {
+            await _manager!.BindAsync(session);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error($"대화 묶기 실패 {session.Title}", ex);
+        }
     }
 
     private void OnHook(string id, AgentActivity activity)
@@ -300,12 +338,38 @@ public partial class MainWindow : Window
     private void OnNewSession(object? sender, RoutedEventArgs? e)
     {
         if (_manager is null) return;
+        var kinds = _router.Kinds;
+        if (kinds.Count == 1)
+        {
+            NewSession(kinds[0]);
+            return;
+        }
+        // CLI 가 여럿이면 고르게 한다. 마지막에 쓴 것을 맨 위에 둬서 Enter 한 번으로 같은 것을 연다.
+        var ordered = kinds.OrderBy(k => string.Equals(k, App.Settings.LastAgent, StringComparison.OrdinalIgnoreCase) ? 0 : 1).ToList();
+        var menu = new ContextMenu { PlacementTarget = NewButton, Placement = PlacementMode.Bottom };
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            var kind = ordered[i];
+            var item = MenuEntry($"_{i + 1}  {AgentRouter.DisplayName(kind)}", "\uE756", true, (_, _) => NewSession(kind));
+            menu.Items.Add(item);
+        }
+        menu.Opened += (_, _) => (menu.Items[0] as MenuItem)?.Focus();
+        menu.IsOpen = true;
+    }
+
+    private void NewSession(string agent)
+    {
         var dialog = new OpenFolderDialog { Title = Loc.T("main.pickFolder") };
         if (Selected is { } current && Directory.Exists(current.WorkingDirectory))
             dialog.InitialDirectory = Path.GetDirectoryName(current.WorkingDirectory) ?? current.WorkingDirectory;
         if (dialog.ShowDialog(this) != true) return;
 
-        var session = _manager.Create(dialog.FolderName);
+        var session = _manager!.Create(dialog.FolderName, agent: agent);
+        if (!string.Equals(App.Settings.LastAgent, agent, StringComparison.OrdinalIgnoreCase))
+        {
+            App.Settings.LastAgent = agent;
+            SaveSettings();
+        }
         Attach(session);
         _bridge.Create(session.Id);
         PushTitle(session);
@@ -462,6 +526,9 @@ public partial class MainWindow : Window
     private void OnClosing(object? sender, CancelEventArgs e)
     {
         if (_manager is null) return;
+        _bindTimer?.Stop();
+        // 아직 묶지 못한 Codex 대화를 닫기 전에 한 번 더 찾는다. 놓치면 다음에 새 대화로 시작한다.
+        _manager.BindAllNow();
         _manager.Window = WindowPlacement.Capture(new WindowInteropHelper(this).Handle) ?? _manager.Window;
         _manager.Save();
         // 세션 정리(Claude 의 종료 훅까지)는 몇 초 걸릴 수 있다. 창은 먼저 내려 바로 닫힌 것처럼 보이게 한다.
@@ -613,7 +680,7 @@ public partial class MainWindow : Window
 
     private void ShowEnvironment(bool welcome)
     {
-        var dialog = new EnvironmentDialog(welcome, App.Settings.ClaudePath) { Owner = this };
+        var dialog = new EnvironmentDialog(welcome, App.Settings.PathFor) { Owner = this };
         dialog.ShowDialog();
         _lastProbe = dialog.Result ?? _lastProbe;
         if (welcome && !App.Settings.WelcomeShown)
@@ -655,7 +722,7 @@ public partial class MainWindow : Window
     private async void OpenFeedback()
     {
         // 점검한 적이 없으면 지금 한다(몇 초). 그 사이 창이 멈춘 것처럼 보이지 않게 뒤에서 돈다.
-        _lastProbe ??= await CliProbe.ProbeAllAsync(App.Settings.ClaudePath);
+        _lastProbe ??= await CliProbe.ProbeAllAsync(App.Settings.PathFor);
         new FeedbackDialog(AppVersion, _lastProbe) { Owner = this }.ShowDialog();
     }
 

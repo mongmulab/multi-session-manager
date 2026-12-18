@@ -96,6 +96,9 @@
                                     <TextBlock Text="{Binding WorkingDirectory}" Foreground="{StaticResource MutedTextBrush}" FontSize="11" Margin="0,1,0,0"
                                                TextTrimming="CharacterEllipsis" ToolTip="{Binding WorkingDirectory}" />
                                     <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                                        <Border Margin="0,0,6,0" Padding="5,0,5,1" CornerRadius="3" BorderThickness="1" BorderBrush="{StaticResource BorderBrush}" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding AgentLabel}" FontSize="10" Foreground="{StaticResource SubtleTextBrush}" />
+                                        </Border>
                                         <TextBlock x:Name="State" Text="{Binding StatusText}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" VerticalAlignment="Center" />
                                         <Border x:Name="Fresh" Margin="6,0,0,0" Padding="6,0,6,1" CornerRadius="7" Background="{StaticResource AccentBrush}" Visibility="Collapsed" VerticalAlignment="Center">
                                             <TextBlock Text="{l:T list.fresh}" FontSize="10" Foreground="White" />

@@ -12,7 +12,7 @@ namespace MultiSessionManager;
 /// </summary>
 public partial class EnvironmentDialog : Window
 {
-    private readonly string? _claudePath;
+    private readonly Func<string, string?>? _configuredPath;
 
     /// <summary>사용자가 [설정 열기] 로 닫았는지.</summary>
     public bool OpenSettings { get; private set; }
@@ -20,11 +20,11 @@ public partial class EnvironmentDialog : Window
     /// <summary>마지막 점검 결과. 피드백의 환경 정보에 다시 쓴다.</summary>
     public IReadOnlyList<CliInfo>? Result { get; private set; }
 
-    public EnvironmentDialog(bool welcome, string? claudePath)
+    public EnvironmentDialog(bool welcome, Func<string, string?>? configuredPath)
     {
         InitializeComponent();
         SourceInitialized += (_, _) => NativeWindow.UseDarkTitleBar(this, 0x00262525);
-        _claudePath = claudePath;
+        _configuredPath = configuredPath;
         Heading.Text = Loc.T(welcome ? "env.welcomeHeading" : "env.heading");
         OkButton.Content = Loc.T(welcome ? "env.start" : "common.close");
         Loaded += async (_, _) => await ProbeAsync();
@@ -42,7 +42,7 @@ public partial class EnvironmentDialog : Window
         Rows.ItemsSource = CliProbe.All.Select(k => new Row(k.Name, SupportText(k.Supported), Loc.T("env.checking"), null,
             (Brush)FindResource("IdleDotBrush"), k.InstallUrl, Visibility.Collapsed)).ToList();
 
-        ShowResult(await CliProbe.ProbeAllAsync(_claudePath));
+        ShowResult(await CliProbe.ProbeAllAsync(_configuredPath));
         RecheckButton.IsEnabled = true;
         AppLog.Info("환경 점검 " + string.Join(" · ", Result!.Select(c => $"{c.Kind}={(c.Found ? c.Version ?? "?" : "-")}")));
     }
@@ -59,7 +59,8 @@ public partial class EnvironmentDialog : Window
             (Brush)FindResource(c.Found ? "WaitingBrush" : c.Supported ? "FailedBrush" : "IdleDotBrush"),
             c.InstallUrl,
             c.Found ? Visibility.Collapsed : Visibility.Visible)).ToList();
-        Warning.Visibility = Result.Any(c => c.Kind == "claude" && !c.Found) ? Visibility.Visible : Visibility.Collapsed;
+        // 셋 중 하나라도 있으면 세션을 열 수 있다.
+        Warning.Visibility = Result.Any(c => c.Found) ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private static string SupportText(bool supported) => Loc.T(supported ? "env.supported" : "env.planned");

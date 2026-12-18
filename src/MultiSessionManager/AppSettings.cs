@@ -15,6 +15,34 @@ public sealed class AppSettings
     /// <summary>비어 있으면 PATH 에서 claude 를 찾는다.</summary>
     public string? ClaudePath { get; set; }
 
+    /// <summary>비어 있으면 PATH 에서 codex 를 찾는다.</summary>
+    public string? CodexPath { get; set; }
+
+    /// <summary>비어 있으면 PATH 에서 gemini 를 찾는다.</summary>
+    public string? GeminiPath { get; set; }
+
+    /// <summary>마지막으로 새 세션을 연 CLI. 새 세션 메뉴에서 맨 위에 둔다.</summary>
+    public string? LastAgent { get; set; }
+
+    public string? PathFor(string kind) => kind switch
+    {
+        "claude" => ClaudePath,
+        "codex" => CodexPath,
+        "gemini" => GeminiPath,
+        _ => null,
+    };
+
+    public void SetPath(string kind, string? path)
+    {
+        switch (kind)
+        {
+            case "claude": ClaudePath = path; break;
+            case "codex": CodexPath = path; break;
+            case "gemini": GeminiPath = path; break;
+            default: throw new ArgumentOutOfRangeException(nameof(kind), kind, null);
+        }
+    }
+
     /// <summary>첫 실행 안내(환경 점검)를 한 번 보여 줬는지.</summary>
     public bool WelcomeShown { get; set; }
 

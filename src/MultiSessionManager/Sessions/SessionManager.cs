@@ -37,13 +37,15 @@ public sealed class SessionManager : IDisposable
             Layout.Slots[0] = Sessions[0].Id;
     }
 
-    public Session Create(string workingDirectory, string? title = null)
+    public Session Create(string workingDirectory, string? title = null, string agent = "claude")
     {
         var record = new SessionRecord
         {
             WorkingDirectory = workingDirectory,
             Title = string.IsNullOrWhiteSpace(title) ? DefaultTitle(workingDirectory) : title.Trim(),
+            Agent = agent,
         };
+        _adapter.Initialize(record);
         var session = new Session(record);
         Sessions.Add(session);
         Save();
@@ -69,10 +71,54 @@ public sealed class SessionManager : IDisposable
     /// <returns>이전 대화를 이어 갔는지. 이미 떠 있으면 null.</returns>
     public async Task<bool?> StartAsync(Session session, int columns, int rows)
     {
+        // 지난 실행에서 묶지 못한 대화가 있으면 먼저 묶어야 새로 시작하지 않고 이어 간다.
+        await BindAsync(session);
         var resumed = await session.StartAsync(_adapter, _job, columns, rows);
         if (resumed is not null && Sessions.Contains(session))
             Save();
         return resumed;
+    }
+
+    /// <summary>
+    /// 대화 ID 를 띄운 뒤에야 알 수 있는 CLI(Codex)의 세션이면, CLI 가 남긴 기록에서 ID 를 찾아 묶고 저장한다.
+    /// 세션이 끝날 때, 떠 있는 동안 가끔, 다시 띄우기 전에 부른다. UI 스레드에서 부른다.
+    /// </summary>
+    /// <returns>새로 묶었는지.</returns>
+    public async Task<bool> BindAsync(Session session)
+    {
+        if (!_adapter.NeedsBinding(session.Record)) return false;
+        var claimed = Sessions.Where(s => s != session).Select(s => s.Record.AgentSessionId)
+            .Where(id => !string.IsNullOrEmpty(id)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var record = session.Record;
+        var bound = await Task.Run(() => _adapter.Bind(record, claimed));
+        if (bound && Sessions.Contains(session))
+        {
+            AppLog.Info($"대화 묶음 {session.Title} → {record.AgentSessionId}");
+            Save();
+        }
+        return bound;
+    }
+
+    public bool NeedsBinding(Session session) => _adapter.NeedsBinding(session.Record);
+
+    /// <summary>창을 닫을 때처럼 기다릴 수 없는 자리에서 쓴다. 묶은 것이 있으면 저장한다.</summary>
+    public void BindAllNow()
+    {
+        var changed = false;
+        foreach (var session in Sessions.Where(NeedsBinding).ToList())
+        {
+            var claimed = Sessions.Where(s => s != session).Select(s => s.Record.AgentSessionId)
+                .Where(id => !string.IsNullOrEmpty(id)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                changed |= _adapter.Bind(session.Record, claimed);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error($"대화 묶기 실패 {session.Title}", ex);
+            }
+        }
+        if (changed) Save();
     }
 
     public string StoreFile => _store.FilePath;

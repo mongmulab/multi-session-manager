@@ -2,7 +2,7 @@
 
 [English](README.en.md)
 
-Claude Code 를 여러 개 띄우면 PowerShell 창이 금방 대여섯 개가 됩니다.
+Claude Code · Codex · Gemini CLI 를 여러 개 띄우면 PowerShell 창이 금방 대여섯 개가 됩니다.
 어느 창이 어느 폴더였는지, 어제 하던 대화가 어느 것이었는지 찾다 보면 작업보다 창 정리에 시간이 더 갑니다.
 
 이 프로그램은 그 창들을 한 화면의 세션 목록으로 모읍니다.
@@ -14,7 +14,8 @@ Claude Code 를 여러 개 띄우면 PowerShell 창이 금방 대여섯 개가 �
 
 ## 할 수 있는 것
 
-- 폴더를 골라 Claude Code 세션을 엽니다. 이름은 폴더 이름으로 시작하고 언제든 바꿀 수 있습니다
+- 폴더를 골라 **Claude Code · Codex · Gemini CLI** 세션을 엽니다. 이 PC 에 둘 이상 있으면 새 세션 단추가 어느 CLI 로 열지 묻고, 목록에 CLI 이름이 붙습니다
+- 세션 이름은 폴더 이름으로 시작하고 언제든 바꿀 수 있습니다
 - 세션마다 독립된 터미널(ConPTY)이 붙어 입출력이 섞이지 않습니다
 - 목록과 칸 머리에 세션 상태가 뜹니다. **작업 중**(파랑) · **입력 대기**(초록) · **확인 필요**(주황, 권한을 묻는 중) · **오류**(빨강)
 - 보고 있지 않던 세션이 일을 끝내거나 답을 기다리게 되면 목록에 **새 결과** 가 붙습니다. 그 세션을 보면 지워집니다
@@ -28,7 +29,17 @@ Claude Code 를 여러 개 띄우면 PowerShell 창이 금방 대여섯 개가 �
 - 처음 켜면 **환경 점검** 창이 이 PC 의 Claude Code · Codex · Gemini CLI 설치 여부와 버전을 보여 줍니다
 - 상태줄의 톱니 단추에서 설정 · 환경 점검 · **피드백 보내기**를 엽니다. 피드백은 보낼 내용을 미리 보여 준 뒤 GitHub 이슈 작성 화면을 엽니다
 
-Codex·Gemini CLI 는 아직 없습니다. 아래 [단계](#단계)에 순서를 적어 두었습니다.
+### CLI 별 차이
+
+| | 이어 가기 | 상태 표시(작업 중·확인 필요) |
+|---|---|---|
+| Claude Code | 앱이 대화 ID 를 정해 넘기고 `--resume` 으로 이어 갑니다 | 됩니다(Hook) |
+| Codex CLI | Codex 는 ID 를 미리 받지 않습니다. 첫 질문 뒤 Codex 가 남긴 기록(`~/.codex/sessions`)에서 같은 폴더·띄운 뒤에 생긴 대화를 찾아 묶고, 다음부터 `codex resume <ID>` 로 이어 갑니다 | 아직 없습니다(실행 중만 표시) |
+| Gemini CLI | `--session-id` 로 ID 를 정해 넘기고 `--resume` 으로 이어 갑니다 | 아직 없습니다(실행 중만 표시) |
+
+- Codex 세션 둘을 **같은 폴더에서 거의 동시에** 처음 띄우면 두 대화가 서로 바뀌어 묶일 수 있습니다. 묶은 뒤에는 바뀌지 않습니다
+- Codex 세션에서 아무것도 묻지 않고 닫으면 기록이 없어 다음에 새 대화로 시작합니다
+- Gemini CLI 는 이 PC 에 설치돼 있지 않아 실제 실행으로는 확인하지 못했습니다. 인자와 기록 위치는 Gemini CLI 0.74.1 소스 기준입니다
 
 ## 설치와 실행
 
@@ -36,7 +47,7 @@ Codex·Gemini CLI 는 아직 없습니다. 아래 [단계](#단계)에 순서를
 
 | 준비물 | 확인 방법 |
 |---|---|
-| Claude Code (`claude` 가 PATH 에 있어야 합니다) | `claude --version` |
+| Claude Code · Codex · Gemini CLI 중 하나 이상(PATH 에 있거나 설정에서 경로 지정) | `claude --version` · `codex --version` · `gemini --version` |
 | .NET 9 SDK | `dotnet --list-sdks` |
 | WebView2 런타임 (Windows 11 은 기본 설치) | 없으면 첫 실행 때 상태줄에 안내가 뜹니다 |
 
@@ -124,7 +135,7 @@ WPF 창 (세션 목록 · 버튼)
 ## 시험
 
 ```powershell
-dotnet test                                                    # 130건(화면 그리기 3건은 MSM_UI_PREVIEW=1 일 때만). 실제 ConPTY 를 띄우는 시험, 100회 열고 닫기 포함
+dotnet test                                                    # 154건(화면 그리기 4건은 MSM_UI_PREVIEW=1, 실제 Codex 1건은 MSM_CODEX_LIVE=1 일 때만). 실제 ConPTY 를 띄우는 시험, 100회 열고 닫기 포함
 powershell -ExecutionPolicy Bypass -File tools/e2e/phase2.ps1   # 칸 분할 19가지
 powershell -ExecutionPolicy Bypass -File tools/e2e/phase3.ps1   # 창 복원·기동 시간 16가지
 powershell -ExecutionPolicy Bypass -File tools/e2e/plugins.ps1  # Claude 플러그인·훅·상태줄 8가지
@@ -160,8 +171,9 @@ E2E 는 칸을 바꿀 때마다 Claude 가 그린 가로줄 길이를 터미널 
 | 3 복원 보강 | 창 위치 · 크기 저장, 기동 시간 줄이기, 종료 정리 | 완료 |
 | 4 안정화 | 입력 대기 · 완료 표시(Hook), 오류 기록, 반복 생성 · 삭제 시험 | 완료 |
 | 4.5 화면 정리 | 어두운 테마 · 세션 카드 · 상태 색 · 확인 창 | 1차 완료 |
-| 5.0 공개판 기반 | 한국어 · 영어 화면, 설정 창, 첫 실행 환경 점검, 피드백 보내기, 이슈 양식 | 진행 중 |
-| 5 확장 | Codex · Gemini CLI, Git Worktree, diff 보기 | |
+| 5.0 공개판 기반 | 한국어 · 영어 화면, 설정 창, 첫 실행 환경 점검, 피드백 보내기, 이슈 양식 | 완료 |
+| 5.1 여러 CLI | Codex · Gemini CLI 세션, CLI 고르기, Codex 대화 묶기 | 완료 |
+| 5 확장 | Codex · Gemini 상태 표시, Git Worktree, diff 보기 | |
 
 ## 알려진 점
 

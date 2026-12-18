@@ -4,18 +4,30 @@ using MultiSessionManager.Sessions;
 namespace MultiSessionManager.Agents;
 
 /// <summary>
-/// CLI 마다 다른 시작 인자·재개 방식을 감춘다. 지금은 Claude Code 하나뿐이고,
-/// Codex·Gemini 는 이 자리에 구현을 하나씩 더 붙인다.
+/// CLI 마다 다른 시작 인자·재개 방식을 감춘다. Claude Code · Codex · Gemini 가 하나씩 구현하고,
+/// <see cref="AgentRouter"/> 가 세션의 <see cref="SessionRecord.Agent"/> 를 보고 골라 준다.
 /// </summary>
 public interface IAgentAdapter
 {
     string Kind { get; }
+
+    /// <summary>새 세션을 만들 때 CLI 에 맞게 기록을 채운다. 대화 ID 를 미리 정할 수 없는 CLI 는 비워 둔다.</summary>
+    void Initialize(SessionRecord session) { }
 
     /// <summary>이 세션을 띄울 명령. 처음이면 새 대화, 기록이 있으면 이어 가기. 디스크를 보므로 UI 스레드 밖에서 부른다.</summary>
     AgentLaunch Prepare(SessionRecord session, int columns, int rows);
 
     /// <summary>재개할 대화 기록이 디스크에 남아 있는지.</summary>
     bool HasConversation(SessionRecord session);
+
+    /// <summary>대화 ID 를 띄운 뒤에야 알 수 있는 CLI(Codex)에서, 아직 ID 를 모르는지.</summary>
+    bool NeedsBinding(SessionRecord session) => false;
+
+    /// <summary>
+    /// CLI 가 남긴 기록에서 이 세션의 대화 ID 를 찾아 넣는다. 바꿨으면 true.
+    /// <paramref name="claimed"/> 는 다른 세션이 이미 가진 ID 라 고르지 않는다. 디스크를 본다.
+    /// </summary>
+    bool Bind(SessionRecord session, IReadOnlySet<string> claimed) => false;
 }
 
 /// <param name="Resumes">이전 대화를 이어 가는지.</param>

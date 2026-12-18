@@ -1,0 +1,173 @@
+using System.Text;
+using Xunit.Abstractions;
+using System.Text.RegularExpressions;
+using MultiSessionManager.Agents;
+using MultiSessionManager.Pty;
+using MultiSessionManager.Sessions;
+
+namespace MultiSessionManager.Tests;
+
+/// <summary>
+/// 실제 codex 로 처음 띄우기 → 한 번 묻기 → 대화 묶기 → resume 으로 이어 가기를 본다. 앱과 같은 어댑터·ConPTY 를 쓰고,
+/// 화면(WebView2)만 빠진다. 짧은 질문 하나를 보내 사용량이 조금 들고, 끝나면 시험 대화를 codex delete 로 지운다.
+/// MSM_CODEX_LIVE=1 일 때만 돈다.
+/// </summary>
+public sealed class CodexLiveTests
+{
+    private readonly ITestOutputHelper _out;
+
+    public CodexLiveTests(ITestOutputHelper output) => _out = output;
+
+    [CodexLiveFact]
+    public void Codex_binds_then_resumes_the_same_conversation()
+    {
+        var exe = AgentProcess.Locate("codex", null) ?? throw new InvalidOperationException("codex 가 PATH 에 없습니다");
+        // 시작 때 업데이트 안내가 뜨면 보낸 Enter 가 [지금 업데이트] 를 눌러 버린다(실제로 겪었다). 시험에서는 끈다.
+        var codex = new CodexAdapter(exe) { ExtraArguments = ["-c", "check_for_update_on_startup=false"] };
+        var work = Path.Combine(Path.GetTempPath(), "msm-codex-live-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(work);
+        var record = new SessionRecord { Agent = "codex", WorkingDirectory = work, Title = "codex-live" };
+        codex.Initialize(record);
+        string? bound = null;
+        try
+        {
+            // 1) 처음: resume 없이 뜬다.
+            var first = codex.Prepare(record, 120, 40);
+            Assert.False(first.Resumes);
+            record.LastStartedAt = DateTimeOffset.Now;
+            using (var term = new LiveTerminal(first.StartInfo))
+            {
+                // 처음 여는 폴더는 신뢰 질문이 먼저 나온다. 기본값(믿음)으로 넘긴다.
+                var screen = term.WaitFor(@"trust|Trust|context left|for shortcuts", TimeSpan.FromSeconds(60));
+                _out.WriteLine("첫 화면 끝부분: " + Tail(screen));
+                if (Regex.IsMatch(screen, "trust|Trust"))
+                {
+                    term.Write("\r");
+                    term.WaitFor(@"context left|for shortcuts", TimeSpan.FromSeconds(30), since: screen.Length);
+                }
+                Assert.False(codex.Bind(record, new HashSet<string>()), "묻기 전에는 기록이 없어야 한다");
+
+                var before = term.Text.Length;
+                foreach (var ch in "What is 20000 plus 4321? Reply with the number only.")
+                {
+                    term.Write(ch.ToString());
+                    Thread.Sleep(15);
+                }
+                Thread.Sleep(500);
+                term.Write("\r");
+                // 사용자 hooks.json 이 처음이면 Codex 가 훅 검토를 묻는다. 시험에서는 믿지 않고(훅 실행 없이) 계속한다.
+                var next = term.WaitFor(@"24321|without.{0,3}trusting", TimeSpan.FromSeconds(60), since: before);
+                if (Regex.IsMatch(next[before..], "without.{0,3}trusting"))
+                {
+                    term.Write("3");
+                    Thread.Sleep(700);
+                    if (Regex.IsMatch(term.Text[^400..], "without.{0,3}trusting")) term.Write("\r");
+                }
+                var answer = term.WaitFor("24321", TimeSpan.FromSeconds(120), since: before);
+                _out.WriteLine("답 끝부분: " + Tail(answer));
+
+                // 2) 기록이 생기면 묶인다.
+                var deadline = DateTime.UtcNow.AddSeconds(30);
+                while (!codex.Bind(record, new HashSet<string>()) && DateTime.UtcNow < deadline)
+                    Thread.Sleep(1000);
+                bound = codex.NeedsBinding(record) ? null : record.AgentSessionId;
+                _out.WriteLine("묶은 ID: " + bound);
+                Assert.NotNull(bound);
+                Assert.True(codex.HasConversation(record));
+            }
+
+            // 3) 다시: resume <ID> 로 뜨고 앞 대화가 보인다.
+            var second = codex.Prepare(record, 120, 40);
+            Assert.True(second.Resumes);
+            Assert.Contains(bound!, string.Join(" ", second.StartInfo.Arguments));
+            using (var term = new LiveTerminal(second.StartInfo))
+            {
+                var screen = term.WaitFor(@"24321|without.{0,3}trusting", TimeSpan.FromSeconds(60));
+                if (!screen.Contains("24321"))
+                {
+                    term.Write("3");
+                    screen = term.WaitFor("24321", TimeSpan.FromSeconds(30));
+                }
+                _out.WriteLine("이어 간 화면 끝부분: " + Tail(screen));
+            }
+        }
+        finally
+        {
+            if (bound is not null)
+                RunQuiet(codex, ["delete", "--force", bound]);
+            try { Directory.Delete(work, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    private static string Tail(string s) => s.Length <= 300 ? s : s[^300..];
+
+    private static void RunQuiet(CodexAdapter _, IReadOnlyList<string> args)
+    {
+        var exe = AgentProcess.Locate("codex", null)!;
+        var psi = new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        using var p = System.Diagnostics.Process.Start(psi)!;
+        p.StandardInput.Close();
+        if (!p.WaitForExit(20000)) p.Kill(entireProcessTree: true);
+    }
+
+    /// <summary>ConPTY 로 띄우고 출력을 모은다. 터미널 질의(커서 위치)에는 xterm 처럼 답한다.</summary>
+    private sealed class LiveTerminal : IDisposable
+    {
+        private readonly StringBuilder _raw = new();
+        private readonly ProcessJob _job = new();
+        private readonly PseudoConsoleProcess _process;
+
+        public LiveTerminal(PtyStartInfo info)
+        {
+            _process = PseudoConsoleProcess.Start(info, _job, OnOutput);
+        }
+
+        private void OnOutput(string text)
+        {
+            lock (_raw) _raw.Append(text);
+            if (text.Contains("\u001b[6n")) _process?.Write("\u001b[1;1R");
+        }
+
+        /// <summary>제어 문자를 뺀 글자.</summary>
+        public string Text
+        {
+            get
+            {
+                string raw;
+                lock (_raw) raw = _raw.ToString();
+                return Regex.Replace(raw, @"\u001b\[[0-9;?<>=]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(\u0007|\u001b\\)|\u001b[()][0-9A-Za-z]|\u001b[=>78MDEHc]", "");
+            }
+        }
+
+        public void Write(string text) => _process.Write(text);
+
+        public string WaitFor(string pattern, TimeSpan timeout, int since = 0)
+        {
+            var deadline = DateTime.UtcNow + timeout;
+            while (DateTime.UtcNow < deadline)
+            {
+                var text = Text;
+                if (Regex.IsMatch(text.Length > since ? text[since..] : "", pattern)) return text;
+                Thread.Sleep(300);
+            }
+            var dump = Path.Combine(Path.GetTempPath(), "msm-codex-live.txt");
+            File.WriteAllText(dump, Text);
+            throw new TimeoutException($"'{pattern}' 가 {timeout.TotalSeconds}초 안에 나오지 않았습니다. 전체 화면: {dump} 끝부분: {Tail(Text)}");
+        }
+
+        public void Dispose()
+        {
+            _process.Dispose();
+            _job.Dispose();
+        }
+    }
+}
+
+public sealed class CodexLiveFactAttribute : FactAttribute
+{
+    public CodexLiveFactAttribute()
+    {
+        if (Environment.GetEnvironmentVariable("MSM_CODEX_LIVE") != "1") Skip = "MSM_CODEX_LIVE=1 일 때만 실제 codex 로 돕니다";
+    }
+}
