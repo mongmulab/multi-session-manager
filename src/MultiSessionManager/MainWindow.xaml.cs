@@ -101,6 +101,7 @@ public partial class MainWindow : Window
         LocationChanged += (_, _) => HideToast();
         SizeChanged += (_, _) => HideToast();
         VersionText.Text = AppVersion;
+        UpdateVaultStatus();
         UpdateButtons();
         UpdateSummary();
         UpdateStoreInfo();
@@ -481,6 +482,7 @@ public partial class MainWindow : Window
         {
             var resumed = await _manager!.StartAsync(session, cols, rows);
             if (resumed is null) return;
+            session.VaultLabel = VaultBadgeText(session);
             AppLog.Info($"세션 시작 {session.Id} {(resumed.Value ? "resume" : "new")} {cols}x{rows} · {watch.ElapsedMilliseconds}ms");
 
             // 띄우는 사이에 목록에서 닫혔으면 바로 끝낸다.
@@ -745,6 +747,59 @@ public partial class MainWindow : Window
 
     private void SetStatus(string text) => StatusBar.Text = text;
 
+    // ── vault 표시 ─────────────────────────────────────────
+
+    /// <summary>이 세션을 지금 띄우면 붙을 vault 모드의 짧은 이름. 안 붙으면 빈 글.</summary>
+    private static string VaultBadgeText(Session session) =>
+        Vault.VaultLaunch.ForSession(App.Settings, session.Record) is { } v ? VaultBadge(v.Mode) : "";
+
+    // 키를 이어 붙이지 않고 그대로 적는다(번역 키 검사가 찾을 수 있게).
+    private static string VaultBadge(Vault.VaultMode mode) => mode switch
+    {
+        Vault.VaultMode.ReadOnly => Loc.T("vault.badge.readonly"),
+        Vault.VaultMode.Inbox => Loc.T("vault.badge.inbox"),
+        Vault.VaultMode.ReadWrite => Loc.T("vault.badge.readwrite"),
+        _ => "",
+    };
+
+    private void UpdateVaultStatus()
+    {
+        var mode = Vault.VaultOptions.ParseMode(App.Settings.VaultMode);
+        if (mode == Vault.VaultMode.Off || string.IsNullOrWhiteSpace(App.Settings.VaultPath))
+        {
+            VaultStatus.Visibility = Visibility.Collapsed;
+            return;
+        }
+        var name = VaultBadge(mode);
+        VaultStatus.Content = Loc.F("vault.status", name.Replace("Vault ", ""));
+        VaultStatus.ToolTip = Loc.F("vault.statusTip", App.Settings.VaultPath);
+        VaultStatus.Foreground = (Brush)FindResource(mode == Vault.VaultMode.ReadWrite ? "NeedsInputBrush" : "SubtleTextBrush");
+        System.Windows.Automation.AutomationProperties.SetName(VaultStatus, VaultStatus.Content.ToString());
+        VaultStatus.Visibility = Visibility.Visible;
+    }
+
+    private void OnVaultStatus(object sender, RoutedEventArgs e) => OpenSettings();
+
+    // vault 를 켠 상태에서, vault 를 붙일 수 있는 CLI 의 세션에만 "이 세션에 vault 붙이기" 를 보인다.
+    private void OnSessionMenuOpened(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ContextMenu menu) return;
+        var item = menu.Items.OfType<MenuItem>().FirstOrDefault(m => "vault".Equals(m.Tag));
+        if (item is null) return;
+        var on = Vault.VaultOptions.ParseMode(App.Settings.VaultMode) != Vault.VaultMode.Off && !string.IsNullOrWhiteSpace(App.Settings.VaultPath);
+        var session = Selected;
+        item.Visibility = on && session is not null && Vault.VaultLaunch.Supports(session.Record.Agent) ? Visibility.Visible : Visibility.Collapsed;
+        item.IsChecked = session is not null && !session.Record.VaultDisabled;
+    }
+
+    private void OnToggleVault(object sender, RoutedEventArgs e)
+    {
+        if (Selected is not { } session) return;
+        session.Record.VaultDisabled = !session.Record.VaultDisabled;
+        _manager!.Save();
+        SetStatus(Loc.T("vault.toggleNote"));
+    }
+
     private void UpdateStoreInfo()
     {
         if (_manager is null)
@@ -890,7 +945,12 @@ public partial class MainWindow : Window
         var dialog = new SettingsDialog(App.Settings, _manager?.StoreFile ?? SessionStore.DefaultPath()) { Owner = this };
         if (dialog.ShowDialog() != true) return;
         if (!SaveSettings()) return;
-        if (!dialog.NeedsRestart) return;
+        UpdateVaultStatus();
+        if (!dialog.NeedsRestart)
+        {
+            SetStatus(Loc.T("settings.savedNow"));
+            return;
+        }
         if (ConfirmDialog.Ask(this, Loc.T("settings.restartTitle"), Loc.T("settings.restartHeading"), Loc.T("settings.restartBody"), Loc.T("settings.restartOk")))
             RestartApp();
         else

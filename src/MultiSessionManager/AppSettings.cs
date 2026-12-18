@@ -24,6 +24,18 @@ public sealed class AppSettings
     /// <summary>마지막으로 새 세션을 연 CLI. 새 세션 메뉴에서 맨 위에 둔다.</summary>
     public string? LastAgent { get; set; }
 
+    /// <summary>AI 세션에 붙일 Obsidian vault 폴더. 비어 있으면 붙이지 않는다.</summary>
+    public string? VaultPath { get; set; }
+
+    /// <summary>off · readonly · inbox · readwrite. 새로 띄우는 세션부터 적용된다.</summary>
+    public string VaultMode { get; set; } = "off";
+
+    /// <summary>받은 편지함 모드에서 AI 가 쓸 수 있는 폴더(vault 안 상대 경로).</summary>
+    public string? VaultInbox { get; set; }
+
+    /// <summary>vault 가 git 저장소면 AI 가 쓸 때마다 커밋을 남긴다.</summary>
+    public bool VaultSnapshot { get; set; } = true;
+
     public string? PathFor(string kind) => kind switch
     {
         "claude" => ClaudePath,

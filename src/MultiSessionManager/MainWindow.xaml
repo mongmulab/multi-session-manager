@@ -9,12 +9,13 @@
         PreviewKeyDown="OnWindowKeyDown">
     <Window.Resources>
         <!-- 목록 항목과 ⋯ 버튼이 같이 쓰는 메뉴 -->
-        <ContextMenu x:Key="SessionMenu">
+        <ContextMenu x:Key="SessionMenu" Opened="OnSessionMenuOpened">
             <MenuItem Header="{l:T menu.restart}" Click="OnRestart" Icon="&#xE768;" />
             <MenuItem Header="{l:T menu.stop}" Click="OnStop" Icon="&#xE71A;" />
             <Separator />
             <MenuItem Header="{l:T menu.rename}" Click="OnRename" Icon="&#xE70F;" InputGestureText="F2" />
             <MenuItem Header="{l:T menu.openFolder}" Click="OnOpenFolder" Icon="&#xE838;" />
+            <MenuItem Tag="vault" Header="{l:T vault.toggle}" Click="OnToggleVault" IsCheckable="True" />
             <Separator />
             <MenuItem Header="{l:T menu.close}" Click="OnClose" Icon="&#xE711;" InputGestureText="Del" />
         </ContextMenu>
@@ -111,6 +112,9 @@
                                         <Border Margin="0,0,6,0" Padding="5,0,5,1" CornerRadius="3" BorderThickness="1" BorderBrush="{StaticResource BorderBrush}" VerticalAlignment="Center">
                                             <TextBlock Text="{Binding AgentLabel}" FontSize="10" Foreground="{StaticResource SubtleTextBrush}" />
                                         </Border>
+                                        <Border x:Name="VaultBadge" Margin="0,0,6,0" Padding="5,0,5,1" CornerRadius="3" BorderThickness="1" BorderBrush="#3A4A5E" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding VaultLabel}" FontSize="10" Foreground="{StaticResource SubtleTextBrush}" />
+                                        </Border>
                                         <TextBlock x:Name="State" Text="{Binding StatusText}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" VerticalAlignment="Center" />
                                         <Border x:Name="Fresh" Margin="6,0,0,0" Padding="6,0,6,1" CornerRadius="7" Background="{StaticResource AccentBrush}" Visibility="Collapsed" VerticalAlignment="Center">
                                             <TextBlock Text="{l:T list.fresh}" FontSize="10" Foreground="White" />
@@ -145,6 +149,9 @@
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding NeedsAttention}" Value="True">
                                     <Setter TargetName="Fresh" Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding VaultLabel}" Value="">
+                                    <Setter TargetName="VaultBadge" Property="Visibility" Value="Collapsed" />
                                 </DataTrigger>
                             </DataTemplate.Triggers>
                         </DataTemplate>
@@ -196,6 +203,8 @@
                 <Button x:Name="AppMenuButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="24" Height="20" FontSize="12" Margin="6,0,0,0"
                         Content="&#xE713;" Click="OnAppMenu" ToolTip="{l:T appmenu.tip}" AutomationProperties.Name="{l:T appmenu.name}" />
                 <StackPanel x:Name="SummaryPanel" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" />
+                <Button x:Name="VaultStatus" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Height="20" Width="Auto" Padding="6,0" Margin="10,0,0,0"
+                        FontFamily="{StaticResource UiFont}" FontSize="11" Click="OnVaultStatus" Visibility="Collapsed" />
                 <TextBlock x:Name="StatusBar" Foreground="{StaticResource SubtleTextBrush}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
             </DockPanel>
         </Border>

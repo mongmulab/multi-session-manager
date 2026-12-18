@@ -13,7 +13,14 @@ public abstract class TempDirTest : IDisposable
 
     public void Dispose()
     {
-        try { Directory.Delete(Dir, recursive: true); } catch (IOException) { }
+        try
+        {
+            // git 이 만든 객체 파일은 읽기 전용이라 그대로는 지워지지 않는다.
+            foreach (var f in Directory.EnumerateFiles(Dir, "*", SearchOption.AllDirectories))
+                File.SetAttributes(f, FileAttributes.Normal);
+            Directory.Delete(Dir, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     protected static Dictionary<string, string> EmptyEnv() => new(StringComparer.OrdinalIgnoreCase);

@@ -28,6 +28,26 @@ Claude Code · Codex · Gemini CLI 를 여러 개 띄우면 PowerShell 창이 �
 - 화면은 한국어와 영어를 지원합니다. 처음에는 Windows 표시 언어를 따르고, 설정에서 바꿀 수 있습니다
 - 처음 켜면 **환경 점검** 창이 이 PC 의 Claude Code · Codex · Gemini CLI 설치 여부와 버전을 보여 줍니다
 - 상태줄의 톱니 단추에서 설정 · 환경 점검 · **피드백 보내기**를 엽니다. 피드백은 보낼 내용을 미리 보여 준 뒤 GitHub 이슈 작성 화면을 엽니다
+- **Obsidian vault 연결**: Claude Code · Codex 세션이 vault 의 노트를 찾고 읽게 합니다. 쓰기는 끔 · 읽기 전용 · 받은 편지함 · 양방향 중에 고릅니다(아래 참고)
+
+### Obsidian vault 연결
+
+설정 → **Obsidian vault** 에서 vault 폴더와 모드를 고르면, 그 뒤에 띄우는 Claude Code · Codex 세션에 vault MCP 서버(`vault`)가 붙습니다.
+서버는 이 앱 실행 파일이 `--vault-mcp` 인자로 겸하므로 따로 설치할 것이 없고, 사용자의 Claude · Codex 설정 파일도 고치지 않습니다.
+
+| 모드 | AI 가 할 수 있는 것 |
+|---|---|
+| 끔 | 붙이지 않습니다 |
+| 읽기 전용 | `search` · `read` · `list` 만. 쓰기 도구를 내놓지 않습니다 |
+| 받은 편지함 | 위에 더해 정한 폴더(기본 `AI-Inbox`) 아래에만 `write` |
+| 양방향 | vault 어디든 `write`(만들기 · 덧붙이기 · 덮어쓰기) |
+
+- 모드는 세 곳에서 지킵니다. **서버**가 경로와 모드를 검사해 거절하고, **CLI 권한**으로 한 번 더 막고(Claude 읽기 전용이면 `--disallowedTools mcp__vault__write`, Codex 는 쓰기마다 승인을 묻습니다), **앱**이 세션 카드와 상태줄에 지금 모드를 띄웁니다
+- vault 밖 경로 · 정션(링크) 폴더 · `.obsidian` · `.git` · `.trash` 는 읽지도 쓰지도 않습니다. 쓰기는 `.md` · `.txt` 만, 한 번에 1MB 까지입니다
+- 덮어쓰거나 덧붙이기 전 파일은 `%LOCALAPPDATA%\MultiSessionManager\vault-backups\` 에 남기고, 모든 쓰기를 `vault-audit.log` 에 적습니다
+- vault 가 git 저장소이고 "커밋 남기기"를 켜 두면, 양방향 모드에서 쓰기 전에 사용자의 커밋 안 한 변경을 먼저 한 번 커밋하고 AI 의 변경을 따로 커밋합니다. 그래서 AI 가 바꾼 것만 되돌릴 수 있습니다
+- 세션 메뉴의 **이 세션에 vault 붙이기** 로 세션마다 끌 수 있습니다. 바꾼 설정은 새로 띄우는(다시 시작하는) 세션부터 적용됩니다
+- Gemini CLI 는 시작 인자로 MCP 서버를 더할 방법이 없어 아직 붙이지 않습니다
 
 ### CLI 별 차이
 
@@ -96,7 +116,8 @@ dotnet publish src/MultiSessionManager -p:PublishProfile=win-x64   # → publish
 | 세션 목록(이름 · 폴더 · Claude 대화 ID) · 칸 배치 · 창 위치 | `%APPDATA%\MultiSessionManager\sessions.json` (바꿀 수 있음) |
 | 대화 본문 | Claude Code 가 `~/.claude/projects/` 에 직접 저장합니다. 이 앱은 대화 ID 만 기억합니다 |
 | 실행 기록 | `%LOCALAPPDATA%\MultiSessionManager\logs\` 하루 한 파일. 기동 단계별 시간과 오류만 적고, 대화 내용은 적지 않습니다 |
-| 앱 설정(언어 · Claude Code 경로 · 첫 실행 안내 여부) | `%LOCALAPPDATA%\MultiSessionManager\settings.json`. `MSM_SETTINGS_FILE` 로 다른 파일을 쓸 수 있습니다 |
+| vault 쓰기 기록 · 덮어쓰기 전 사본 | `%LOCALAPPDATA%\MultiSessionManager\vault-audit.log` · `vault-backups\` |
+| 앱 설정(언어 · CLI 경로 · vault · 첫 실행 안내 여부) | `%LOCALAPPDATA%\MultiSessionManager\settings.json`. `MSM_SETTINGS_FILE` 로 다른 파일을 쓸 수 있습니다 |
 | 세션별 상태 훅 설정 · 터미널 화면 캐시 | `%LOCALAPPDATA%\MultiSessionManager\hooks\` · `WebView2\`. 지워도 다시 만들어집니다 |
 
 목록 저장 위치는 상태줄 오른쪽의 폴더 단추에서 바꿉니다.
@@ -140,7 +161,7 @@ WPF 창 (세션 목록 · 버튼)
 ## 시험
 
 ```powershell
-dotnet test                                                    # 170건(화면 그리기 4건은 MSM_UI_PREVIEW=1, 실제 Codex 1건은 MSM_CODEX_LIVE=1 일 때만). 실제 ConPTY 를 띄우는 시험, 100회 열고 닫기 포함
+dotnet test                                                    # 202건(화면 그리기 4건은 MSM_UI_PREVIEW=1, 실제 Codex 1건은 MSM_CODEX_LIVE=1 일 때만). 실제 ConPTY 를 띄우는 시험, 100회 열고 닫기 포함
 powershell -ExecutionPolicy Bypass -File tools/e2e/phase2.ps1   # 칸 분할 19가지
 powershell -ExecutionPolicy Bypass -File tools/e2e/phase3.ps1   # 창 복원·기동 시간 16가지
 powershell -ExecutionPolicy Bypass -File tools/e2e/plugins.ps1  # Claude 플러그인·훅·상태줄 8가지
@@ -179,6 +200,7 @@ E2E 는 칸을 바꿀 때마다 Claude 가 그린 가로줄 길이를 터미널 
 | 5.0 공개판 기반 | 한국어 · 영어 화면, 설정 창, 첫 실행 환경 점검, 피드백 보내기, 이슈 양식 | 완료 |
 | 5.1 여러 CLI | Codex · Gemini CLI 세션, CLI 고르기, Codex 대화 묶기 | 완료 |
 | 5.2 화면 1차 | 명령 팔레트, 세션 찾기(초성 포함), 확인 필요 알림 | 완료 |
+| 5.3 Obsidian vault | vault MCP 서버(같은 실행 파일), 읽기 전용 · 받은 편지함 · 양방향, 백업 · 기록 · git 커밋 | 완료 |
 | 5 확장 | Codex · Gemini 상태 표시, Git Worktree, diff 보기 | |
 
 ## 알려진 점

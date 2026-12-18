@@ -20,6 +20,12 @@ public sealed class CodexAdapter : IAgentAdapter
     /// <summary>모든 실행 앞에 붙이는 인자(예: <c>-c key=value</c>). 시험에서 업데이트 확인을 끄는 데 쓴다.</summary>
     public IReadOnlyList<string> ExtraArguments { get; init; } = [];
 
+    /// <summary>세션마다 vault 를 붙일지 정한다. null 을 돌려주면 붙이지 않는다.</summary>
+    public Func<SessionRecord, Vault.VaultOptions?>? Vault { get; set; }
+
+    /// <summary>vault MCP 서버로 띄울 실행 파일(이 앱).</summary>
+    public string? VaultExecutable { get; set; } = global::MultiSessionManager.Vault.VaultLaunch.AppExecutable;
+
     public CodexAdapter(string executable, string? sessionsDirectory = null, Func<Dictionary<string, string>>? baseEnvironment = null)
     {
         _executable = executable;
@@ -64,7 +70,10 @@ public sealed class CodexAdapter : IAgentAdapter
         if (!resumes && !NeedsBinding(session))
             session.AgentSessionId = "";
         var env = AgentProcess.Environment(_baseEnvironment);
-        var args = ExtraArguments.Concat(BuildArguments(session, resumes)).ToList();
+        var args = ExtraArguments.ToList();
+        if (Vault?.Invoke(session) is { } vault && VaultExecutable is { } exe)
+            args.AddRange(global::MultiSessionManager.Vault.VaultLaunch.CodexArguments(exe, vault));
+        args.AddRange(BuildArguments(session, resumes));
         return new AgentLaunch(AgentProcess.StartInfo(_executable, args, session.WorkingDirectory, env, columns, rows), resumes);
     }
 }
