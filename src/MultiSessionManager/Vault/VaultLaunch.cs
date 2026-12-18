@@ -23,9 +23,15 @@ public static class VaultLaunch
         return new VaultOptions(settings.VaultPath, mode, inbox, settings.VaultSnapshot, session.Id);
     }
 
-    /// <summary>앱 실행 파일. 단일 파일 게시본이면 그 exe, 개발 중이면 bin 의 exe.</summary>
-    public static string? AppExecutable =>
-        Environment.ProcessPath is { } p && p.EndsWith("MultiSessionManager.exe", StringComparison.OrdinalIgnoreCase) ? p : null;
+    /// <summary>
+    /// 앱 실행 파일. 단일 파일 게시본이면 그 exe(이름을 바꿨어도), 개발 중이면 bin 의 exe.
+    /// <c>dotnet MultiSessionManager.dll</c> 로 띄우면 dotnet.exe 라 서버로 쓸 수 없어 null.
+    /// </summary>
+    public static string? AppExecutable => ExecutableFrom(Environment.ProcessPath);
+
+    internal static string? ExecutableFrom(string? processPath) =>
+        processPath is { } p && p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
+        !Path.GetFileName(p).Equals("dotnet.exe", StringComparison.OrdinalIgnoreCase) ? p : null;
 
     public static string ClaudeConfigJson(string executable, VaultOptions options) =>
         JsonSerializer.Serialize(new
