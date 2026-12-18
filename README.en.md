@@ -49,7 +49,7 @@ The server is this same executable run with `--vault-mcp`, so there is nothing e
 | | Resume | Live status (working, needs approval) |
 |---|---|---|
 | Claude Code | The app picks the conversation ID and resumes with `--resume` | Yes (hooks) |
-| Codex CLI | Codex does not accept an ID up front. After your first prompt the app finds the conversation Codex recorded in `~/.codex/sessions` for the same folder and binds it; later launches use `codex resume <ID>` | Not yet (shows Running only) |
+| Codex CLI | Codex does not accept an ID up front. After your first prompt the app finds the conversation Codex recorded in `~/.codex/sessions` for the same folder and binds it; later launches use `codex resume <ID>` | Yes. Codex's terminal notifications (OSC 9) report turn end and approval requests; Working starts when you type and press Enter |
 | Gemini CLI | The app passes `--session-id` and resumes with `--resume` | Not yet (shows Running only) |
 
 - If you start two Codex sessions in the **same folder at almost the same moment**, their conversations may be bound the wrong way round. Once bound, they stay put

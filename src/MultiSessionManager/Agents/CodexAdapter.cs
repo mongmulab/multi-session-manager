@@ -57,6 +57,8 @@ public sealed class CodexAdapter : IAgentAdapter
         return true;
     }
 
+    public bool ReportsByTerminalNotifications => true;
+
     public bool HasConversation(SessionRecord session) =>
         !NeedsBinding(session) && CodexSessionLocator.Find(_sessionsDirectory, session.AgentSessionId) is not null;
 
@@ -71,6 +73,7 @@ public sealed class CodexAdapter : IAgentAdapter
             session.AgentSessionId = "";
         var env = AgentProcess.Environment(_baseEnvironment);
         var args = ExtraArguments.ToList();
+        args.AddRange(CodexNotifications.Arguments);
         if (Vault?.Invoke(session) is { } vault && VaultExecutable is { } exe)
             args.AddRange(global::MultiSessionManager.Vault.VaultLaunch.CodexArguments(exe, vault));
         args.AddRange(BuildArguments(session, resumes));

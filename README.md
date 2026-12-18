@@ -56,7 +56,7 @@ Claude Code · Codex · Gemini CLI 를 여러 개 띄우면 PowerShell 창이 �
 | | 이어 가기 | 상태 표시(작업 중·확인 필요) |
 |---|---|---|
 | Claude Code | 앱이 대화 ID 를 정해 넘기고 `--resume` 으로 이어 갑니다 | 됩니다(Hook) |
-| Codex CLI | Codex 는 ID 를 미리 받지 않습니다. 첫 질문 뒤 Codex 가 남긴 기록(`~/.codex/sessions`)에서 같은 폴더·띄운 뒤에 생긴 대화를 찾아 묶고, 다음부터 `codex resume <ID>` 로 이어 갑니다 | 아직 없습니다(실행 중만 표시) |
+| Codex CLI | Codex 는 ID 를 미리 받지 않습니다. 첫 질문 뒤 Codex 가 남긴 기록(`~/.codex/sessions`)에서 같은 폴더·띄운 뒤에 생긴 대화를 찾아 묶고, 다음부터 `codex resume <ID>` 로 이어 갑니다 | 됩니다. Codex 의 터미널 알림(OSC 9)으로 턴 끝 · 승인 요청을 받고, 작업 중은 글을 치고 Enter 를 누른 때로 봅니다 |
 | Gemini CLI | `--session-id` 로 ID 를 정해 넘기고 `--resume` 으로 이어 갑니다 | 아직 없습니다(실행 중만 표시) |
 
 - Codex 세션 둘을 **같은 폴더에서 거의 동시에** 처음 띄우면 두 대화가 서로 바뀌어 묶일 수 있습니다. 묶은 뒤에는 바뀌지 않습니다
@@ -172,7 +172,7 @@ WPF 창 (세션 목록 · 버튼)
 ## 시험
 
 ```powershell
-dotnet test                                                    # 220건(화면 그리기 4건은 MSM_UI_PREVIEW=1, 실제 Codex 1건은 MSM_CODEX_LIVE=1 일 때만). 실제 ConPTY 를 띄우는 시험, 100회 열고 닫기 포함
+dotnet test                                                    # 239건(화면 그리기 4건은 MSM_UI_PREVIEW=1, 실제 Codex 1건은 MSM_CODEX_LIVE=1 일 때만). 실제 ConPTY 를 띄우는 시험, 100회 열고 닫기 포함
 powershell -ExecutionPolicy Bypass -File tools/e2e/phase2.ps1   # 칸 분할 19가지
 powershell -ExecutionPolicy Bypass -File tools/e2e/phase3.ps1   # 창 복원·기동 시간 16가지
 powershell -ExecutionPolicy Bypass -File tools/e2e/plugins.ps1  # Claude 플러그인·훅·상태줄 8가지
@@ -215,6 +215,7 @@ E2E 는 칸을 바꿀 때마다 Claude 가 그린 가로줄 길이를 터미널 
 | 5.4 배우기 · 프리셋 | 배우기 창(요령 · 단축키 · 문서), 세션 프리셋, 바깥 링크 utm 표시 | 완료 |
 | 5.5 공개 배포 | 새 버전 확인(켜야 동작, 내려받기 없음), 0.5.0 | 완료 |
 | | 코드 서명 · 자동 설치 | 인증서가 필요해 보류 |
+| 5.6 Codex 상태 표시 | 터미널 알림으로 입력 대기 · 확인 필요, Enter 로 작업 중 | 완료 |
 | 5 확장 | Codex · Gemini 상태 표시, Git Worktree, diff 보기 | |
 
 ## 알려진 점

@@ -68,7 +68,8 @@ public sealed class CodexAdapterTests : TempDirTest
         Adapter().Initialize(record);
         var launch = Adapter().Prepare(record, 80, 24);
         Assert.False(launch.Resumes);
-        Assert.Empty(launch.StartInfo.Arguments);
+        // 상태 알림 설정만 붙고 resume 은 없다.
+        Assert.Equal(CodexNotifications.Arguments, launch.StartInfo.Arguments);
         Assert.Equal(@"D:\work\api", launch.StartInfo.WorkingDirectory);
         Assert.Equal("xterm-256color", launch.StartInfo.Environment["TERM"]);
     }
@@ -87,7 +88,7 @@ public sealed class CodexAdapterTests : TempDirTest
 
         var launch = Adapter().Prepare(record, 80, 24);
         Assert.True(launch.Resumes);
-        Assert.Equal(["resume", id], launch.StartInfo.Arguments);
+        Assert.Equal([.. CodexNotifications.Arguments, "resume", id], launch.StartInfo.Arguments);
     }
 
     [Fact]
@@ -277,7 +278,7 @@ public sealed class AgentRouterTests : TempDirTest
         router.Initialize(codex);
         Assert.Equal("", codex.AgentSessionId);
         Assert.True(router.NeedsBinding(codex));
-        Assert.Empty(router.Prepare(codex, 80, 24).StartInfo.Arguments);
+        Assert.DoesNotContain("resume", router.Prepare(codex, 80, 24).StartInfo.Arguments);
     }
 
     [Fact]

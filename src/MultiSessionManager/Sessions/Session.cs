@@ -150,6 +150,12 @@ public sealed class Session : INotifyPropertyChanged
     /// <summary>출력 조각. 읽기 스레드에서 불린다.</summary>
     public event Action<Session, string>? Output;
 
+    /// <summary>터미널 알림으로 알아낸 상태(Codex). 읽기 스레드에서 불린다. Hook 과 같은 길로 반영한다.</summary>
+    public event Action<Session, AgentActivity>? ActivityHint;
+
+    private OscNotificationScanner? _notifications;
+    private bool _typedSinceEnter;
+
     /// <summary>프로세스가 끝났을 때. 스레드풀에서 불린다.</summary>
     public event Action<Session, int>? Exited;
 
@@ -163,6 +169,10 @@ public sealed class Session : INotifyPropertyChanged
         if (IsBusy) return null;
         Status = SessionStatus.Starting;
         StatusDetail = "";
+        Activity = AgentActivity.Unknown;
+        var scanner = adapter.ReportsByTerminalNotifications ? new OscNotificationScanner() : null;
+        _notifications = scanner;
+        _typedSinceEnter = false;
         PseudoConsoleProcess? started = null;
         try
         {
@@ -171,7 +181,13 @@ public sealed class Session : INotifyPropertyChanged
                 var launch = adapter.Prepare(Record, columns, rows);
                 // 콜백은 띄우는 순간에 붙인다. 첫 출력을 놓치지 않기 위해서다.
                 var p = PseudoConsoleProcess.Start(launch.StartInfo, job,
-                    text => Output?.Invoke(this, text),
+                    text =>
+                    {
+                        Output?.Invoke(this, text);
+                        if (scanner is null) return;
+                        foreach (var message in scanner.Feed(text))
+                            ActivityHint?.Invoke(this, CodexNotifications.Classify(message));
+                    },
                     code => OnExited(started, code));
                 return (p, launch.Resumes);
             });
@@ -223,8 +239,34 @@ public sealed class Session : INotifyPropertyChanged
     public void Write(string text)
     {
         _process?.Write(text);
-        if (Status == SessionStatus.Running)
+        if (Status != SessionStatus.Running) return;
+        if (_notifications is null)
+        {
             Activity = AfterInput(Activity, text);
+            return;
+        }
+        Activity = AfterInputWithoutHooks(Activity, text, ref _typedSinceEnter);
+    }
+
+    /// <summary>
+    /// Hook 없는 CLI(Codex)는 "작업 시작" 알림이 없다. 글을 치고 Enter 를 누르면 작업 중으로 본다(빈 Enter 는 무시).
+    /// 승인 화면에서 답하면 Codex 는 턴을 이어 가므로 작업 중. 끝은 터미널 알림이 알려 준다.
+    /// </summary>
+    internal static AgentActivity AfterInputWithoutHooks(AgentActivity current, string input, ref bool typed)
+    {
+        if (input is "\u001b" or "\u0003")
+        {
+            typed = false;
+            return current is AgentActivity.Working or AgentActivity.NeedsInput ? AgentActivity.Waiting : current;
+        }
+        if (current == AgentActivity.NeedsInput) return AgentActivity.Working;
+        // 포커스 · 커서 보고 같은 제어 순서는 사람이 친 글이 아니다.
+        if (input.StartsWith('\u001b')) return current;
+        var enter = input.EndsWith('\r');
+        if (input.Any(c => c >= ' ' && c != '\u007f')) typed = true;
+        if (!enter || !typed) return current;
+        typed = false;
+        return AgentActivity.Working;
     }
 
     /// <summary>
