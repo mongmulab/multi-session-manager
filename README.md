@@ -10,7 +10,7 @@ Claude Code · Codex · Gemini CLI · Antigravity CLI(agy) 를 여러 개 띄우
 
 ![세션 넷을 4칸으로 띄우고, 권한을 묻는 세션이 목록에 확인 필요로 뜬 화면](docs/images/main_status.png)
 
-> 지금은 0.6.0 입니다. Codex · Gemini CLI(Codex 상태 표시 포함), 명령 팔레트, Obsidian vault 연결, 프리셋, 작업 트리 세션까지 들어 있습니다. Windows 10 1809 이상, Windows 전용입니다.
+> 지금은 0.7.0 입니다. Codex · Gemini CLI · Antigravity CLI(agy), Codex 상태 표시, 명령 팔레트, Obsidian vault 연결, 프리셋, 작업 트리 세션, 변경 보기까지 들어 있습니다. Windows 10 1809 이상, Windows 전용입니다.
 
 ## 할 수 있는 것
 
@@ -223,6 +223,7 @@ E2E 는 칸을 바꿀 때마다 Claude 가 그린 가로줄 길이를 터미널 
 | 5.7 작업 트리 | git worktree 로 새 브랜치 · 폴더를 만들어 세션 열기 | 완료 |
 | 5.8 변경 보기 | 세션 폴더의 바뀐 파일 · diff 창(읽기 전용) | 완료 |
 | 0.6.0 | 5.6 · 5.7 묶어 배포 | 완료 |
+| 0.7.0 | 5.8 · 5.9 묶어 배포 | 완료 |
 | 5.9 agy | Antigravity CLI 세션, 대화 묶기 · 이어 가기 | 완료 |
 | 5 확장 | Gemini · agy 상태 표시 | |
 
