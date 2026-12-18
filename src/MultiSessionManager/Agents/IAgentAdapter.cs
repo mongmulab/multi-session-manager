@@ -23,6 +23,9 @@ public interface IAgentAdapter
     /// <summary>대화 ID 를 띄운 뒤에야 알 수 있는 CLI(Codex)에서, 아직 ID 를 모르는지.</summary>
     bool NeedsBinding(SessionRecord session) => false;
 
+    /// <summary>Hook 대신 터미널 알림(OSC 9)으로 턴 끝 · 승인 요청을 알리는지. 그러면 세션이 출력에서 알림을 읽는다.</summary>
+    bool ReportsByTerminalNotifications => false;
+
     /// <summary>
     /// CLI 가 남긴 기록에서 이 세션의 대화 ID 를 찾아 넣는다. 바꿨으면 true.
     /// <paramref name="claimed"/> 는 다른 세션이 이미 가진 ID 라 고르지 않는다. 디스크를 본다.

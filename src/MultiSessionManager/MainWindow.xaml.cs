@@ -244,6 +244,7 @@ public partial class MainWindow : Window
     private void Attach(Session session)
     {
         session.Output += (s, text) => _bridge.QueueOutput(s.Id, text);
+        session.ActivityHint += (s, activity) => Dispatcher.BeginInvoke(() => OnHook(s.Id, activity));
         session.Exited += (s, code) => Dispatcher.BeginInvoke(async () =>
         {
             _bridge.ShowExit(s.Id, Loc.F("main.exited", code));

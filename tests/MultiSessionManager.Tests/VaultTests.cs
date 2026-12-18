@@ -334,9 +334,10 @@ public sealed class VaultLaunchTests : TempDirTest
         };
         var record = new SessionRecord { Agent = "codex", WorkingDirectory = Dir, AgentSessionId = "" };
         var args = adapter.Prepare(record, 80, 24).StartInfo.Arguments;
-        Assert.Equal("-c", args[0]);
-        Assert.Equal(@"mcp_servers.vault.command='C:\apps\MultiSessionManager.exe'", args[1]);
-        Assert.StartsWith("mcp_servers.vault.args=['--vault-mcp', '--vault', '" + Dir + "', '--mode', 'inbox'", args[3]);
+        var at = args.ToList().IndexOf(@"mcp_servers.vault.command='C:\apps\MultiSessionManager.exe'");
+        Assert.True(at > 0, string.Join(" ", args));
+        Assert.Equal("-c", args[at - 1]);
+        Assert.StartsWith("mcp_servers.vault.args=['--vault-mcp', '--vault', '" + Dir + "', '--mode', 'inbox'", args[at + 2]);
     }
 
     [Theory]

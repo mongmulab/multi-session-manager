@@ -99,6 +99,86 @@ public sealed class CodexLiveTests
         }
     }
 
+    [CodexLiveFact]
+    public void Codex_sends_terminal_notifications_for_turn_end_and_approval()
+    {
+        var exe = AgentProcess.Locate("codex", null) ?? throw new InvalidOperationException("codex 가 PATH 에 없습니다");
+        // 승인 요청이 반드시 나오게: 읽기 전용 샌드박스에서 파일을 쓰려면 묻는다.
+        var codex = new CodexAdapter(exe) { ExtraArguments = ["-c", "check_for_update_on_startup=false", "-c", "sandbox_mode=\"read-only\"", "-c", "approval_policy=\"on-request\""] };
+        var work = Path.Combine(Path.GetTempPath(), "msm-codex-osc-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(work);
+        var record = new SessionRecord { Agent = "codex", WorkingDirectory = work, Title = "codex-osc" };
+        codex.Initialize(record);
+        var launch = codex.Prepare(record, 120, 40);
+        record.LastStartedAt = DateTimeOffset.Now;
+        var scanner = new OscNotificationScanner();
+        var seen = new List<string>();
+        try
+        {
+            using (var term = new LiveTerminal(launch.StartInfo, text => { lock (seen) seen.AddRange(scanner.Feed(text)); }))
+            {
+                var screen = term.WaitFor(@"trust|Trust|context left|for shortcuts", TimeSpan.FromSeconds(60));
+                if (Regex.IsMatch(screen, "trust|Trust"))
+                {
+                    term.Write("\r");
+                    term.WaitFor(@"context left|for shortcuts", TimeSpan.FromSeconds(30), since: screen.Length);
+                }
+                // 1) 답만 하는 턴 → 턴 끝 알림
+                Ask(term, "What is 20000 plus 4321? Reply with the number only.", "24321");
+                Assert.True(WaitSeen(seen, m => CodexNotifications.Classify(m) == AgentActivity.Waiting), "턴 끝 알림이 와야 한다: " + string.Join(" | ", seen));
+                _out.WriteLine("턴 끝 알림: " + string.Join(" | ", seen));
+
+                // 2) 명령을 돌려야 하는 턴 → 승인 요청 알림. 거절(Esc)하고 끝낸다.
+                var before = seen.Count;
+                Ask(term, "Run this shell command exactly: echo msm-osc-check > osc.txt", null);
+                Assert.True(WaitSeen(seen, m => CodexNotifications.Classify(m) == AgentActivity.NeedsInput, before), "승인 요청 알림이 와야 한다: " + string.Join(" | ", seen));
+                _out.WriteLine("승인 알림: " + string.Join(" | ", seen.Skip(before)));
+                term.Write("\u001b");
+                Thread.Sleep(1500);
+            }
+        }
+        finally
+        {
+            codex.Bind(record, new HashSet<string>());
+            if (!codex.NeedsBinding(record)) RunQuiet(codex, ["delete", "--force", record.AgentSessionId]);
+            _out.WriteLine("지운 대화: " + record.AgentSessionId);
+            try { Directory.Delete(work, recursive: true); } catch (IOException) { }
+        }
+        Assert.False(File.Exists(Path.Combine(work, "osc.txt")), "거절했으니 파일이 없어야 한다");
+    }
+
+    private static void Ask(LiveTerminal term, string prompt, string? expect)
+    {
+        var before = term.Text.Length;
+        foreach (var ch in prompt)
+        {
+            term.Write(ch.ToString());
+            Thread.Sleep(15);
+        }
+        Thread.Sleep(500);
+        term.Write("\r");
+        var next = term.WaitFor(expect is null ? @"without.{0,3}trusting|Approval|approve|Allow|Run" : expect + @"|without.{0,3}trusting", TimeSpan.FromSeconds(90), since: before);
+        if (Regex.IsMatch(next[before..], "without.{0,3}trusting"))
+        {
+            term.Write("3");
+            Thread.Sleep(700);
+            if (Regex.IsMatch(term.Text[^400..], "without.{0,3}trusting")) term.Write("\r");
+            if (expect is not null) term.WaitFor(expect, TimeSpan.FromSeconds(90), since: before);
+        }
+    }
+
+    private static bool WaitSeen(List<string> seen, Func<string, bool> match, int from = 0)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(60);
+        while (DateTime.UtcNow < deadline)
+        {
+            lock (seen)
+                if (seen.Skip(from).Any(match)) return true;
+            Thread.Sleep(300);
+        }
+        return false;
+    }
+
     private static string Tail(string s) => s.Length <= 300 ? s : s[^300..];
 
     private static void RunQuiet(CodexAdapter _, IReadOnlyList<string> args)
@@ -118,13 +198,17 @@ public sealed class CodexLiveTests
         private readonly ProcessJob _job = new();
         private readonly PseudoConsoleProcess _process;
 
-        public LiveTerminal(PtyStartInfo info)
+        private readonly Action<string>? _tap;
+
+        public LiveTerminal(PtyStartInfo info, Action<string>? tap = null)
         {
+            _tap = tap;
             _process = PseudoConsoleProcess.Start(info, _job, OnOutput);
         }
 
         private void OnOutput(string text)
         {
+            _tap?.Invoke(text);
             lock (_raw) _raw.Append(text);
             if (text.Contains("\u001b[6n")) _process?.Write("\u001b[1;1R");
         }
