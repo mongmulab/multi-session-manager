@@ -90,6 +90,10 @@
         post({ t: 'command', name: 'new' });
         return false;
       }
+      if (e.type === 'keydown' && e.ctrlKey && e.shiftKey && !e.altKey && e.code === 'KeyP') {
+        post({ t: 'command', name: 'palette' });
+        return false;
+      }
       if (e.type === 'keydown' && e.ctrlKey && !e.shiftKey && e.key === 'c' && term.hasSelection()) {
         navigator.clipboard.writeText(term.getSelection());
         term.clearSelection();

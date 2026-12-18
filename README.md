@@ -69,7 +69,9 @@ dotnet publish src/MultiSessionManager -p:PublishProfile=win-x64   # → publish
 
 | 하고 싶은 것 | 방법 |
 |---|---|
-| 새 세션 | **[+ 새 세션]** 또는 `Ctrl+Shift+T` → 폴더 선택 |
+| 새 세션 | **[+ 새 세션]** 또는 `Ctrl+Shift+T` → (CLI 가 여럿이면 고르기) → 폴더 선택 |
+| 무엇이든 찾아 실행 | `Ctrl+Shift+P` **명령 팔레트**. 세션 이름·폴더나 명령 이름을 치고 Enter. 한글은 초성으로도 찾습니다(`ㅅㅅ` → 새 세션). 터미널을 쓰는 중에도 됩니다 |
+| 세션 찾기 | 목록 위 찾기 칸, 또는 목록에서 `Ctrl+F`. 이름·폴더·CLI·상태로 거릅니다. Enter 는 첫 세션으로 갑니다 |
 | 이름 바꾸기 | 목록에서 더블클릭, `F2`, 또는 **[이름 변경]** |
 | 복사 | 글자를 드래그한 뒤 `Ctrl+C`. 고른 글자가 없으면 `Ctrl+C` 는 그대로 Claude 에 가서 작업을 멈춥니다 |
 | 붙여넣기 | `Ctrl+V` |
@@ -78,8 +80,11 @@ dotnet publish src/MultiSessionManager -p:PublishProfile=win-x64   # → publish
 | 칸 고르기 | 칸을 누르면 파란 테두리가 옮겨 가고, 왼쪽 목록 선택도 따라옵니다 |
 | 다른 세션을 칸에 넣기 | 칸을 고른 뒤 목록에서 세션을 누릅니다. 이미 다른 칸에 떠 있으면 그 칸으로 옮겨 갑니다 |
 | 칸 크기 | 칸 사이의 막대를 끕니다 |
-| 설정 | 상태줄 톱니 단추 → **설정…** 또는 `Ctrl+,`. 언어와 Claude Code 실행 파일 경로를 바꿉니다(다시 시작하면 적용) |
+| 설정 | 상태줄 톱니 단추 → **설정…** 또는 `Ctrl+,`. 언어와 CLI 별 실행 파일 경로를 바꿉니다(다시 시작하면 적용) |
 | 문제 알리기 · 제안 | 상태줄 톱니 단추 → **피드백 보내기…** |
+
+앱을 보고 있는 동안 다른 세션이 **확인 필요**나 **오류**가 되면 터미널 오른쪽 아래에 알림이 8초 뜹니다. 누르면 그 세션으로 갑니다.
+다른 앱을 쓰는 중이면 알림 대신 작업 표시줄 단추가 깜박입니다.
 
 2칸·4칸으로 늘리면 아직 안 보이던 세션이 목록 순서대로 채워지고, 칸에 보이는 세션은 그때 자동으로 뜹니다.
 줄일 때는 지금 보고 있는(파란 테두리) 세션이 남습니다.
@@ -135,7 +140,7 @@ WPF 창 (세션 목록 · 버튼)
 ## 시험
 
 ```powershell
-dotnet test                                                    # 154건(화면 그리기 4건은 MSM_UI_PREVIEW=1, 실제 Codex 1건은 MSM_CODEX_LIVE=1 일 때만). 실제 ConPTY 를 띄우는 시험, 100회 열고 닫기 포함
+dotnet test                                                    # 170건(화면 그리기 4건은 MSM_UI_PREVIEW=1, 실제 Codex 1건은 MSM_CODEX_LIVE=1 일 때만). 실제 ConPTY 를 띄우는 시험, 100회 열고 닫기 포함
 powershell -ExecutionPolicy Bypass -File tools/e2e/phase2.ps1   # 칸 분할 19가지
 powershell -ExecutionPolicy Bypass -File tools/e2e/phase3.ps1   # 창 복원·기동 시간 16가지
 powershell -ExecutionPolicy Bypass -File tools/e2e/plugins.ps1  # Claude 플러그인·훅·상태줄 8가지
@@ -173,6 +178,7 @@ E2E 는 칸을 바꿀 때마다 Claude 가 그린 가로줄 길이를 터미널 
 | 4.5 화면 정리 | 어두운 테마 · 세션 카드 · 상태 색 · 확인 창 | 1차 완료 |
 | 5.0 공개판 기반 | 한국어 · 영어 화면, 설정 창, 첫 실행 환경 점검, 피드백 보내기, 이슈 양식 | 완료 |
 | 5.1 여러 CLI | Codex · Gemini CLI 세션, CLI 고르기, Codex 대화 묶기 | 완료 |
+| 5.2 화면 1차 | 명령 팔레트, 세션 찾기(초성 포함), 확인 필요 알림 | 완료 |
 | 5 확장 | Codex · Gemini 상태 표시, Git Worktree, diff 보기 | |
 
 ## 알려진 점

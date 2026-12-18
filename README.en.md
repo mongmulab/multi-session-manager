@@ -54,12 +54,16 @@ A single-file build: `dotnet publish src/MultiSessionManager -p:PublishProfile=w
 
 | To | Do |
 |---|---|
-| Open a session | **New session** or `Ctrl+Shift+T`, then pick a folder |
+| Open a session | **New session** or `Ctrl+Shift+T`, pick a CLI if you have several, then pick a folder |
+| Find and run anything | `Ctrl+Shift+P` **command palette**: type a session name, folder or command and press Enter. Works while typing in a terminal |
+| Find a session | The search box above the list, or `Ctrl+F` in the list. Filters by name, folder, CLI and status |
 | Rename | Double-click, `F2`, or **Rename** |
 | Copy / paste | Select text then `Ctrl+C` (with no selection, `Ctrl+C` goes to Claude) / `Ctrl+V` |
 | Split the screen | **1 / 2 / 4 panes** or `Ctrl+Alt+1` · `2` · `4` |
 | Settings | Gear button → **Settings…** or `Ctrl+,` |
 | Report a problem | Gear button → **Send feedback…** |
+
+While you are in the app, a session that starts waiting for approval or hits an error shows a notice at the bottom right of the terminal for 8 seconds; click it to jump there. When you are in another app, the taskbar button flashes instead.
 
 ## Where things are stored
 
