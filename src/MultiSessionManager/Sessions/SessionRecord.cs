@@ -11,6 +11,9 @@ public sealed class SessionRecord
     /// <summary>CLI 쪽 대화 ID. Claude Code 는 UUID 여야 한다.</summary>
     public string AgentSessionId { get; set; } = Guid.NewGuid().ToString();
 
+    /// <summary>이 세션에는 vault 를 붙이지 않는다(설정이 켜져 있어도).</summary>
+    public bool VaultDisabled { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.Now;
     public DateTimeOffset? LastStartedAt { get; set; }
 }

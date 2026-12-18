@@ -52,10 +52,20 @@ public sealed class AgentRouter : IAgentAdapter
     /// <summary>설정의 경로(없으면 PATH)로 찾을 수 있는 CLI 만 담는다. Claude 는 따로 돌려줘 Hook 을 붙인다.</summary>
     public static (AgentRouter Router, ClaudeAdapter? Claude) FromSettings(AppSettings settings)
     {
+        // vault 는 띄울 때마다 설정을 다시 읽는다. 설정을 바꾸면 다음에 띄우는 세션부터 적용된다.
+        Func<SessionRecord, Vault.VaultOptions?> vault = session => Vault.VaultLaunch.ForSession(settings, session);
         var claude = ClaudeAdapter.TryCreate(settings.PathFor("claude"));
         var list = new List<IAgentAdapter>();
-        if (claude is not null) list.Add(claude);
-        if (CodexAdapter.TryCreate(settings.PathFor("codex")) is { } codex) list.Add(codex);
+        if (claude is not null)
+        {
+            claude.Vault = vault;
+            list.Add(claude);
+        }
+        if (CodexAdapter.TryCreate(settings.PathFor("codex")) is { } codex)
+        {
+            codex.Vault = vault;
+            list.Add(codex);
+        }
         if (GeminiAdapter.TryCreate(settings.PathFor("gemini")) is { } gemini) list.Add(gemini);
         return (new AgentRouter(list), claude);
     }

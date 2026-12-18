@@ -26,6 +26,12 @@ public sealed class ClaudeAdapter : IAgentAdapter
     public string HookSettingsDirectory { get; set; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MultiSessionManager", "hooks");
 
+    /// <summary>세션마다 vault 를 붙일지 정한다. null 을 돌려주면 붙이지 않는다.</summary>
+    public Func<SessionRecord, Vault.VaultOptions?>? Vault { get; set; }
+
+    /// <summary>vault MCP 서버로 띄울 실행 파일(이 앱).</summary>
+    public string? VaultExecutable { get; set; } = global::MultiSessionManager.Vault.VaultLaunch.AppExecutable;
+
     // 상태에 쓰는 Hook 만 건다. 짧게 끊어, 앱이 응답하지 못해도 Claude 가 기다리지 않게 한다.
     internal static readonly string[] HookEvents =
         ["UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "Stop", "StopFailure", "PermissionRequest", "Notification"];
@@ -89,6 +95,13 @@ public sealed class ClaudeAdapter : IAgentAdapter
             var path = Path.Combine(HookSettingsDirectory, session.Id + ".json");
             File.WriteAllText(path, HookSettingsJson(Hooks.UrlFor(session.Id)));
             args.AddRange(["--settings", path]);
+        }
+        if (Vault?.Invoke(session) is { } vault && VaultExecutable is { } exe)
+        {
+            Directory.CreateDirectory(HookSettingsDirectory);
+            var config = Path.Combine(HookSettingsDirectory, session.Id + ".mcp.json");
+            File.WriteAllText(config, global::MultiSessionManager.Vault.VaultLaunch.ClaudeConfigJson(exe, vault));
+            args.AddRange(global::MultiSessionManager.Vault.VaultLaunch.ClaudeArguments(config, vault));
         }
         return new AgentLaunch(AgentProcess.StartInfo(_executable, args, session.WorkingDirectory, env, columns, rows), resumes);
     }

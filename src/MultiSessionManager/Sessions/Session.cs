@@ -48,6 +48,20 @@ public sealed class Session : INotifyPropertyChanged
     /// <summary>목록에 붙이는 CLI 이름(Claude · Codex · Gemini).</summary>
     public string AgentLabel => AgentRouter.ShortName(Record.Agent);
 
+    private string _vaultLabel = "";
+
+    /// <summary>이번 실행에 붙은 vault 모드(목록 표시용). 비어 있으면 붙지 않았다.</summary>
+    public string VaultLabel
+    {
+        get => _vaultLabel;
+        set
+        {
+            if (_vaultLabel == value) return;
+            _vaultLabel = value;
+            OnPropertyChanged();
+        }
+    }
+
     // 화면 읽기 프로그램이 목록 항목 이름으로 읽는 값. 없으면 형식 이름(MultiSessionManager.Sessions.Session)을 읽는다.
     public override string ToString() => $"{Title} · {AgentLabel} · {StatusText}";
 

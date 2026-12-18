@@ -21,6 +21,26 @@ and it continues **the same conversation** after you close and reopen the app.
 - Korean and English UI. It follows the Windows display language until you change it in Settings
 - On first launch, an **environment check** shows which of Claude Code, Codex and Gemini CLI are installed
 - **Send feedback** from the gear button: it previews exactly what will be sent and opens a GitHub issue page. The app itself sends nothing
+- **Obsidian vault**: let Claude Code and Codex sessions search and read your notes, with writing set to off, read-only, inbox only, or two-way
+
+### Obsidian vault
+
+Pick a vault folder and a mode in Settings → **Obsidian vault**. Claude Code and Codex sessions started after that get a `vault` MCP server.
+The server is this same executable run with `--vault-mcp`, so there is nothing else to install, and your Claude and Codex config files are left alone.
+
+| Mode | What the AI can do |
+|---|---|
+| Off | Nothing is attached |
+| Read-only | `search`, `read`, `list`. The write tool is not offered |
+| Inbox | The above, plus `write` under one folder (default `AI-Inbox`) |
+| Two-way | `write` anywhere in the vault (create, append, overwrite) |
+
+- The mode is enforced in three places: the **server** checks every path and refuses, the **CLI permissions** block it again (Claude gets `--disallowedTools mcp__vault__write` in read-only mode; Codex asks before each write), and the **app** shows the mode on session cards and in the status bar
+- Paths outside the vault, linked (junction) folders, `.obsidian`, `.git` and `.trash` are never read or written. Only `.md` and `.txt` notes up to 1 MB are written
+- Files are copied to `%LOCALAPPDATA%\MultiSessionManager\vault-backups\` before they are overwritten or appended to, and every write is logged to `vault-audit.log`
+- If the vault is a git repository and commits are enabled, two-way mode first commits your own uncommitted changes, then commits the AI's change separately, so you can revert just the AI's edit
+- Turn it off for one session with **Attach the vault to this session** in the session menu. Changes apply to sessions started or restarted afterwards
+- Gemini CLI has no launch argument for adding an MCP server, so it is not attached yet
 
 ### Differences between CLIs
 
@@ -71,6 +91,7 @@ While you are in the app, a session that starts waiting for approval or hits an 
 |---|---|
 | Session list, layout, window position | `%APPDATA%\MultiSessionManager\sessions.json` (movable from the status bar) |
 | App settings | `%LOCALAPPDATA%\MultiSessionManager\settings.json` |
+| Vault write log and backups | `%LOCALAPPDATA%\MultiSessionManager\vault-audit.log`, `vault-backups\` |
 | Logs (timings and errors only, never conversation content) | `%LOCALAPPDATA%\MultiSessionManager\logs\` |
 | Conversations | Kept by Claude Code itself in `~/.claude/projects/`; the app only remembers the session ID |
 

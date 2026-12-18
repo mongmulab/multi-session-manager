@@ -28,6 +28,17 @@ public partial class SettingsDialog : Window
         PathHint.Text = Loc.T("settings.pathHint");
         foreach (var cli in CliProbe.All)
             AddPathRow(cli.Kind, cli.Name, settings.PathFor(cli.Kind));
+        VaultPathBox.Text = settings.VaultPath ?? "";
+        (Vault.VaultOptions.ParseMode(settings.VaultMode) switch
+        {
+            Vault.VaultMode.ReadOnly => VaultReadOnly,
+            Vault.VaultMode.Inbox => VaultInbox,
+            Vault.VaultMode.ReadWrite => VaultReadWrite,
+            _ => VaultOff,
+        }).IsChecked = true;
+        VaultInboxBox.Text = string.IsNullOrWhiteSpace(settings.VaultInbox) ? Vault.VaultOptions.DefaultInbox : settings.VaultInbox;
+        VaultSnapshotBox.IsChecked = settings.VaultSnapshot;
+        UpdateVaultRows();
         StorePath.Text = storeFile;
         LogPath.Text = AppLog.Directory;
     }
@@ -60,6 +71,32 @@ public partial class SettingsDialog : Window
         });
         AgentPaths.Children.Add(error);
         _rows.Add(new PathRow(kind, name, box, error));
+    }
+
+    private Vault.VaultMode ChosenVaultMode =>
+        VaultReadOnly.IsChecked == true ? Vault.VaultMode.ReadOnly
+        : VaultInbox.IsChecked == true ? Vault.VaultMode.Inbox
+        : VaultReadWrite.IsChecked == true ? Vault.VaultMode.ReadWrite
+        : Vault.VaultMode.Off;
+
+    private void OnVaultModeChanged(object sender, RoutedEventArgs e) => UpdateVaultRows();
+
+    private void UpdateVaultRows()
+    {
+        if (VaultInboxRow is null) return; // InitializeComponent 중
+        var mode = ChosenVaultMode;
+        VaultInboxRow.IsEnabled = mode == Vault.VaultMode.Inbox;
+        VaultSnapshotBox.IsEnabled = mode is Vault.VaultMode.Inbox or Vault.VaultMode.ReadWrite;
+        VaultWarning.Visibility = mode == Vault.VaultMode.ReadWrite ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnBrowseVault(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog { Title = Loc.T("vault.folder") };
+        if (AppSettings.NormalizePath(VaultPathBox.Text) is { } current && Directory.Exists(current))
+            dialog.InitialDirectory = current;
+        if (dialog.ShowDialog(this) == true)
+            VaultPathBox.Text = dialog.FolderName;
     }
 
     private string ChosenLanguage => LangKo.IsChecked == true ? "ko" : LangEn.IsChecked == true ? "en" : Loc.Auto;
@@ -96,6 +133,20 @@ public partial class SettingsDialog : Window
             firstBad.Box.Focus();
             return;
         }
+        var vaultPath = AppSettings.NormalizePath(VaultPathBox.Text);
+        var vaultMode = ChosenVaultMode;
+        // 모드를 켰는데 폴더가 없으면 저장하지 않는다. 끔이면 폴더는 비어 있어도 된다.
+        var vaultBad = vaultMode != Vault.VaultMode.Off && (vaultPath is null || !Directory.Exists(vaultPath));
+        VaultPathError.Visibility = vaultBad ? Visibility.Visible : Visibility.Collapsed;
+        if (vaultBad)
+        {
+            VaultPathBox.Focus();
+            return;
+        }
+        _settings.VaultPath = vaultPath;
+        _settings.VaultMode = Vault.VaultOptions.ModeName(vaultMode);
+        _settings.VaultInbox = string.IsNullOrWhiteSpace(VaultInboxBox.Text) ? null : VaultInboxBox.Text.Trim().Trim('/', '\\');
+        _settings.VaultSnapshot = VaultSnapshotBox.IsChecked == true;
 
         NeedsRestart = ChosenLanguage != _settings.Language
                        || paths.Any(p => !string.Equals(p.Value, _settings.PathFor(p.Key), StringComparison.OrdinalIgnoreCase));
