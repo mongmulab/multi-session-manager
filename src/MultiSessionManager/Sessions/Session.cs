@@ -62,6 +62,28 @@ public sealed class Session : INotifyPropertyChanged
         }
     }
 
+    /// <summary>이번 실행을 시작할 때 찍은 저장소 기준. git 저장소가 아니거나 커밋이 없으면 null.</summary>
+    public Git.GitDiff.Baseline? Baseline { get; set; }
+
+    /// <summary>이 세션 폴더가 든 git 저장소의 맨 위 폴더. 저장소가 아니면 null.</summary>
+    public string? RepoRoot { get; set; }
+
+    /// <summary>이번 실행을 시작한 뒤 바뀐 파일 수(목록 표시용). 0 이면 표시하지 않는다.</summary>
+    public int ChangedFiles
+    {
+        get => _changedFiles;
+        set
+        {
+            if (_changedFiles == value) return;
+            _changedFiles = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(ChangedText));
+        }
+    }
+    private int _changedFiles;
+
+    public string ChangedText => _changedFiles > 0 ? Localization.Loc.F("list.changed", _changedFiles) : "";
+
     // 화면 읽기 프로그램이 목록 항목 이름으로 읽는 값. 없으면 형식 이름(MultiSessionManager.Sessions.Session)을 읽는다.
     public override string ToString() => $"{Title} · {AgentLabel} · {StatusText}";
 

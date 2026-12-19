@@ -3,7 +3,10 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using MultiSessionManager.Git;
+using System.IO;
+using System.Windows.Threading;
 using MultiSessionManager.Localization;
+using MultiSessionManager.Sessions;
 
 namespace MultiSessionManager;
 
@@ -21,19 +24,50 @@ public partial class DiffDialog : Window
     private static readonly Brush Clear = Brushes.Transparent;
 
     private readonly string _root;
+    private readonly Session? _session;
+    private BaseMode _mode;
     private int _loading;
+    private GitDiff.Baseline? _base;
+    private string _branchName = "";
+    private string? _shownPath;
+    private bool _keepScroll;
+    private FileSystemWatcher? _watcher;
+    private readonly DispatcherTimer _debounce = new() { Interval = TimeSpan.FromMilliseconds(700) };
+
+    /// <summary>무엇과 비교하나: 마지막 커밋 · 세션 시작 때 작업 트리 · 기본 브랜치와 갈라진 곳.</summary>
+    public enum BaseMode { Head, Session, Branch }
 
     /// <summary>한 줄. 줄 번호는 옛 파일 · 새 파일 기준이고, 해당 없으면 빈 글이다.</summary>
     public sealed record Row(string OldNo, string NewNo, string Text, Brush Foreground, Brush Background);
 
-    public DiffDialog(string root, string title)
+    public DiffDialog(string root, string title, Session? session = null)
     {
         InitializeComponent();
         SourceInitialized += (_, _) => NativeWindow.UseDarkTitleBar(this, 0x00262525);
         _root = root;
+        _session = session;
+        // 세션 시작 기준이 있으면 그것부터 보여 준다: "이 세션이 무엇을 바꿨나".
+        _mode = session?.Baseline is not null ? BaseMode.Session : BaseMode.Head;
         Title = Loc.F("diff.titleFor", title);
         FolderText.Text = root;
-        Loaded += (_, _) => _ = LoadAsync();
+        BaseSession.IsEnabled = session?.Baseline is not null;
+        if (!BaseSession.IsEnabled) BaseSession.ToolTip = Loc.T("diff.baseSessionNone");
+        ShowMode();
+        _debounce.Tick += (_, _) =>
+        {
+            _debounce.Stop();
+            _ = LoadAsync(auto: true);
+        };
+        Loaded += (_, _) =>
+        {
+            Watch();
+            _ = LoadAsync();
+        };
+        Closed += (_, _) =>
+        {
+            _debounce.Stop();
+            _watcher?.Dispose();
+        };
         KeyDown += (_, e) =>
         {
             if (e.Key == Key.F5) _ = LoadAsync();
@@ -47,42 +81,142 @@ public partial class DiffDialog : Window
         return brush;
     }
 
+    // 파일이 바뀌면 0.7초 뒤에 다시 읽는다(연달아 바뀌면 마지막 것 뒤 한 번).
+    // .git 안은 커밋 · 브랜치 이동(HEAD · refs)만 본다. index 는 git status 도 고쳐 써서, 보면 끝없이 다시 읽는다.
+    private void Watch()
+    {
+        try
+        {
+            _watcher = new FileSystemWatcher(_root)
+            {
+                IncludeSubdirectories = true,
+                InternalBufferSize = 64 * 1024,
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size,
+            };
+            FileSystemEventHandler changed = (_, e) => { if (Matters(e.FullPath)) Poke(); };
+            _watcher.Changed += changed;
+            _watcher.Created += changed;
+            _watcher.Deleted += changed;
+            _watcher.Renamed += (_, e) => { if (Matters(e.FullPath) || Matters(e.OldFullPath)) Poke(); };
+            _watcher.Error += (_, _) => Poke();
+            _watcher.EnableRaisingEvents = true;
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
+        {
+            AppLog.Info($"변경 보기 감시를 못 켬 {_root}: {ex.Message}");
+        }
+    }
+
+    private bool Matters(string fullPath) => WatchMatters(_root, fullPath);
+
+    /// <summary>감시 이벤트가 다시 읽을 일인지. .git 안은 HEAD 와 refs 아래만.</summary>
+    public static bool WatchMatters(string root, string fullPath)
+    {
+        var relative = Path.GetRelativePath(root, fullPath).Replace('\\', '/');
+        if (relative == ".git" || !relative.StartsWith(".git/", StringComparison.OrdinalIgnoreCase)) return relative != ".git";
+        var inner = relative[5..];
+        return inner.Equals("HEAD", StringComparison.OrdinalIgnoreCase) || inner.StartsWith("refs/", StringComparison.OrdinalIgnoreCase)
+            || inner.Equals("packed-refs", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void Poke() => Dispatcher.BeginInvoke(() =>
+    {
+        _debounce.Stop();
+        _debounce.Start();
+    });
+
     private void OnRefresh(object sender, RoutedEventArgs e) => _ = LoadAsync();
 
     private void OnClose(object sender, RoutedEventArgs e) => Close();
 
-    private async Task LoadAsync()
+    private void OnBase(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string tag } || !Enum.TryParse<BaseMode>(tag, out var mode) || mode == _mode) return;
+        _mode = mode;
+        ShowMode();
+        _ = LoadAsync();
+    }
+
+    private void ShowMode()
+    {
+        foreach (var (button, mode) in new[] { (BaseHead, BaseMode.Head), (BaseSession, BaseMode.Session), (BaseBranch, BaseMode.Branch) })
+            button.Uid = mode == _mode ? "on" : "";
+    }
+
+    private async Task LoadAsync(bool auto = false)
     {
         var ticket = ++_loading;
-        RefreshButton.IsEnabled = false;
+        if (!auto) RefreshButton.IsEnabled = false;
         var keep = (FileList.SelectedItem as GitDiff.FileChange)?.Path;
-        var (changes, error, branch) = await Task.Run(() =>
+        var mode = _mode;
+        var sessionBase = _session?.Baseline;
+        var (changes, error, branch, baseline, branchName) = await Task.Run(() =>
         {
-            var (c, e) = GitDiff.Changes(_root);
-            return (c, e, GitDiff.Branch(_root));
+            GitDiff.Baseline? b = null;
+            var name = "";
+            if (mode == BaseMode.Session) b = sessionBase;
+            else if (mode == BaseMode.Branch) (b, name) = GitDiff.BranchBase(_root);
+            var missing = mode == BaseMode.Branch && b is null;
+            var (c, e) = missing ? (Array.Empty<GitDiff.FileChange>(), null) : GitDiff.Changes(_root, b);
+            return (c, e, GitDiff.Branch(_root), b, name);
         });
         if (ticket != _loading) return;
         RefreshButton.IsEnabled = true;
-        SummaryText.Text = error is not null
-            ? Loc.F("diff.failed", error)
-            : (branch.Length > 0 ? Loc.F("diff.branch", branch) + " · " : "") + Loc.F("diff.count", changes.Count);
-        FileList.ItemsSource = changes;
-        if (changes.Count == 0)
+        _base = baseline;
+        _branchName = branchName;
+        if (mode == BaseMode.Branch && baseline is null)
         {
-            ShowEmpty(error is null ? Loc.T("diff.clean") : Loc.F("diff.failed", error));
+            SummaryText.Text = Loc.T("diff.baseBranchNone");
+            FileList.ItemsSource = null;
+            ShowEmpty(Loc.T("diff.baseBranchNone"));
             return;
         }
-        FileList.SelectedItem = changes.FirstOrDefault(c => c.Path == keep) ?? changes[0];
+        var count = mode switch
+        {
+            BaseMode.Session => Loc.F("diff.countSession", changes.Count),
+            BaseMode.Branch => Loc.F("diff.countBranch", changes.Count, branchName),
+            _ => Loc.F("diff.count", changes.Count),
+        };
+        SummaryText.Text = error is not null
+            ? Loc.F("diff.failed", error)
+            : (branch.Length > 0 ? Loc.F("diff.branch", branch) + " · " : "") + count;
+        if (mode == BaseMode.Session && _session is not null && error is null) _session.ChangedFiles = changes.Count;
+
+        // 자동으로 다시 읽을 때 목록이 그대로면 고른 파일의 diff 만 다시 읽는다(스크롤 자리 유지).
+        var same = FileList.ItemsSource is IReadOnlyList<GitDiff.FileChange> old && old.SequenceEqual(changes);
+        _keepScroll = auto;
+        if (!same) FileList.ItemsSource = changes;
+        if (changes.Count == 0)
+        {
+            _shownPath = null;
+            ShowEmpty(error is not null ? Loc.F("diff.failed", error)
+                : mode switch
+                {
+                    BaseMode.Session => Loc.T("diff.cleanSession"),
+                    BaseMode.Branch => Loc.F("diff.cleanBranch", branchName),
+                    _ => Loc.T("diff.clean"),
+                });
+            return;
+        }
+        var target = changes.FirstOrDefault(c => c.Path == keep) ?? changes[0];
+        if (same && FileList.SelectedItem is GitDiff.FileChange sel && sel.Path == target.Path) await ShowFileAsync(sel);
+        else FileList.SelectedItem = target;
     }
 
     private async void OnFileSelected(object sender, SelectionChangedEventArgs e)
     {
-        if (FileList.SelectedItem is not GitDiff.FileChange change) return;
+        if (FileList.SelectedItem is GitDiff.FileChange change) await ShowFileAsync(change);
+    }
+
+    private async Task ShowFileAsync(GitDiff.FileChange change)
+    {
         var ticket = ++_loading;
-        var lines = await Task.Run(() => GitDiff.DiffFor(_root, change));
+        var baseline = _base;
+        var lines = await Task.Run(() => GitDiff.DiffFor(_root, change, baseline));
         if (ticket != _loading) return;
         if (lines is [{ Kind: GitDiff.LineKind.Note } only])
         {
+            _shownPath = null;
             ShowEmpty(only.Text switch
             {
                 "" => Loc.T("diff.noText"),
@@ -91,10 +225,35 @@ public partial class DiffDialog : Window
             });
             return;
         }
+        var rows = ToRows(lines);
+        var samePath = _shownPath == change.Path;
+        if (samePath && DiffLines.ItemsSource is List<Row> shown && shown.SequenceEqual(rows) && DiffLines.Visibility == Visibility.Visible) return;
+        var offset = _keepScroll && samePath ? Scroller()?.VerticalOffset : null;
+        _keepScroll = false;
         EmptyText.Visibility = Visibility.Collapsed;
         DiffLines.Visibility = Visibility.Visible;
-        DiffLines.ItemsSource = ToRows(lines);
-        if (DiffLines.Items.Count > 0) DiffLines.ScrollIntoView(DiffLines.Items[0]);
+        DiffLines.ItemsSource = rows;
+        _shownPath = change.Path;
+        if (offset is { } y)
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => Scroller()?.ScrollToVerticalOffset(y));
+        else if (DiffLines.Items.Count > 0) DiffLines.ScrollIntoView(DiffLines.Items[0]);
+    }
+
+    private ScrollViewer? Scroller()
+    {
+        if (VisualTreeHelper.GetChildrenCount(DiffLines) == 0) return null;
+        return VisualTreeHelper.GetChild(DiffLines, 0) is Border { Child: ScrollViewer sv } ? sv : FindChild<ScrollViewer>(DiffLines);
+    }
+
+    private static T? FindChild<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T t) return t;
+            if (FindChild<T>(child) is { } found) return found;
+        }
+        return null;
     }
 
     private void ShowEmpty(string text)
