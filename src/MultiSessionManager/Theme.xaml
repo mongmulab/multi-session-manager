@@ -105,6 +105,34 @@
         <Setter Property="Margin" Value="1,0" />
     </Style>
 
+    <!-- 목록의 바뀐 파일 수(±3). 글자만 보이고 마우스를 올리면 바탕이 생긴다. -->
+    <Style x:Key="ChangedButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{StaticResource NeedsInputBrush}" />
+        <Setter Property="FontFamily" Value="Cascadia Mono, Consolas" />
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="Padding" Value="5,0" />
+        <Setter Property="MinHeight" Value="18" />
+        <Setter Property="Height" Value="18" />
+        <Setter Property="Margin" Value="4,0,0,0" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!-- 글자 단추 묶음(변경 보기의 비교 기준). 고른 것은 Uid="on". -->
+    <Style x:Key="TextSegment" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{StaticResource SubtleTextBrush}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Padding" Value="9,2" />
+        <Setter Property="MinHeight" Value="22" />
+        <Style.Triggers>
+            <Trigger Property="Uid" Value="on">
+                <Setter Property="Background" Value="{StaticResource SelectedBrush}" />
+                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
     <!-- 1·2·4칸 고르기. 고른 것은 코드에서 Tag="on" 으로 표시한다. -->
     <Style x:Key="SegmentButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
         <Setter Property="Width" Value="24" />

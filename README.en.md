@@ -23,7 +23,11 @@ and it continues **the same conversation** after you close and reopen the app.
 - **Send feedback** from the gear button: it previews exactly what will be sent and opens a GitHub issue page. The app itself sends nothing
 - Save folders you open often with **Save as preset** in the session menu; open them from the New button or the command palette without picking a folder. Remove them in Settings
 - For a session in a git repository, **New session in a worktree** (session menu or palette) creates branch `msm/<name>` in `<repo>-worktrees\<name>` next to the repository and opens it with the same CLI, so several AIs can work on one repository without overwriting each other. Remove it with `git worktree remove` when done; the app never deletes it
-- **View changes** in the same menu opens a separate window with the session folder's changed files and their diff against the last commit (read-only, new files included, F5 to refresh). The terminal stays usable while it is open
+- **View changes** in the same menu opens a separate window with the session folder's changed files and their diff, with line numbers. It is read-only and the terminal stays usable while it is open
+  - Pick what to compare with: **Session start** (the working tree when this session started, the default), **Last commit**, or **Default branch** (where you split from main etc.)
+  - It reloads by itself when files change. F5 refreshes too
+  - The session-start baseline is taken with `git stash create`, which only writes a commit object and leaves the working tree, index and stash list alone
+- The **±number** in the session list is how many files changed since that session started. Changes that were there before are not counted. Click it to open View changes
 - **Learn** (gear menu) collects tips, shortcuts and documentation links. Only the link to the author's site carries a utm tag saying it came from this app; the app itself sends nothing
 - **Obsidian vault**: let Claude Code and Codex sessions search and read your notes, with writing set to off, read-only, inbox only, or two-way
 

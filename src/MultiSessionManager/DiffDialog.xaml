@@ -11,8 +11,19 @@
         <Border DockPanel.Dock="Top" Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,8,8,8">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <!-- 비교 기준: 마지막 커밋 · 세션 시작 · 기본 브랜치 -->
+                    <TextBlock Text="{l:T diff.base}" Foreground="{StaticResource MutedTextBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <Border Background="#252526" CornerRadius="4" Padding="2" Margin="0,0,10,0">
+                        <StackPanel Orientation="Horizontal">
+                            <Button x:Name="BaseHead" Tag="Head" Style="{StaticResource TextSegment}" Content="{l:T diff.baseHead}" Click="OnBase" />
+                            <Button x:Name="BaseSession" Tag="Session" Style="{StaticResource TextSegment}" Content="{l:T diff.baseSession}" Click="OnBase"
+                                    ToolTip="{l:T diff.baseSessionTip}" ToolTipService.ShowOnDisabled="True" />
+                            <Button x:Name="BaseBranch" Tag="Branch" Style="{StaticResource TextSegment}" Content="{l:T diff.baseBranch}" Click="OnBase"
+                                    ToolTip="{l:T diff.baseBranchTip}" />
+                        </StackPanel>
+                    </Border>
                     <Button x:Name="RefreshButton" Style="{StaticResource ViewActionButton}" Content="&#xE72C;" Click="OnRefresh"
-                            ToolTip="{l:T diff.refresh}" AutomationProperties.Name="{l:T diff.refresh}" />
+                            ToolTip="{l:T diff.live}" AutomationProperties.Name="{l:T diff.refresh}" />
                     <Button Style="{StaticResource ViewActionButton}" Content="&#xE711;" IsCancel="True" Click="OnClose"
                             ToolTip="{l:T common.close}" AutomationProperties.Name="{l:T common.close}" />
                 </StackPanel>

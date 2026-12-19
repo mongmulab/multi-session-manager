@@ -100,6 +100,7 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="20" />
@@ -108,7 +109,7 @@
                                 <!-- 상태 점: 작업 중 파랑 · 입력 대기 초록 · 확인 필요 주황 · 오류 빨강 · 그 밖은 회색 -->
                                 <Ellipse x:Name="Dot" Width="7" Height="7" VerticalAlignment="Center" HorizontalAlignment="Left" Fill="{StaticResource IdleDotBrush}" />
                                 <TextBlock Grid.Column="1" Text="{Binding Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                <DockPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3" LastChildFill="True">
+                                <DockPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="4" LastChildFill="True">
                                     <TextBlock x:Name="State" DockPanel.Dock="Left" Text="{Binding StatusText}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" VerticalAlignment="Center" />
                                     <Ellipse DockPanel.Dock="Left" Width="2" Height="2" Margin="6,1,6,0" Fill="{StaticResource MutedTextBrush}" VerticalAlignment="Center" />
                                     <TextBlock DockPanel.Dock="Left" Text="{Binding AgentLabel}" FontSize="11" Foreground="{StaticResource MutedTextBrush}" VerticalAlignment="Center" />
@@ -117,13 +118,19 @@
                                     <TextBlock Text="{Binding WorkingDirectory}" Foreground="{StaticResource MutedTextBrush}" FontSize="11" VerticalAlignment="Center"
                                                TextTrimming="CharacterEllipsis" ToolTip="{Binding WorkingDirectory}" />
                                 </DockPanel>
-                                <Border x:Name="Fresh" Grid.Column="2" Margin="4,0,2,0" Padding="6,0,6,1" CornerRadius="7" Background="{StaticResource AccentBrush}" Visibility="Collapsed" VerticalAlignment="Center">
+                                <Border x:Name="Fresh" Grid.Column="3" Margin="4,0,2,0" Padding="6,0,6,1" CornerRadius="7" Background="{StaticResource AccentBrush}" Visibility="Collapsed" VerticalAlignment="Center">
                                     <TextBlock Text="{l:T list.fresh}" FontSize="10" Foreground="White" />
                                 </Border>
-                                <Button x:Name="More" Grid.Column="3" Style="{StaticResource ViewActionButton}" Width="20" Height="20" FontSize="12" VerticalAlignment="Center"
+                                <Button x:Name="More" Grid.Column="4" Style="{StaticResource ViewActionButton}" Width="20" Height="20" FontSize="12" VerticalAlignment="Center"
                                         Content="&#xE712;" Click="OnMoreClick" ToolTip="{l:T menu.more}" AutomationProperties.Name="{l:T menu.more}" Visibility="Hidden" />
+                                <!-- 이번 실행을 시작한 뒤 바뀐 파일 수. 누르면 변경 보기(세션 시작 대비)가 열린다. -->
+                                <Button x:Name="Changed" Grid.Column="2" Style="{StaticResource ChangedButton}" Content="{Binding ChangedText}" Click="OnChangedClick"
+                                        ToolTip="{l:T list.changedTip}" AutomationProperties.Name="{l:T diff.menu}" />
                             </Grid>
                             <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding ChangedFiles}" Value="0">
+                                    <Setter TargetName="Changed" Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
                                 <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
                                     <Setter TargetName="More" Property="Visibility" Value="Visible" />
                                 </DataTrigger>
