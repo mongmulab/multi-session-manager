@@ -226,6 +226,7 @@ public partial class MainWindow : Window
             else if (name == "palette") OpenPalette();
             else if (name.StartsWith("layout") && int.TryParse(name[6..], out var mode)) SetLayoutMode(mode);
         };
+        _bridge.PaneAction += OnPaneAction;
         _bridge.RatiosChanged += (col, row) =>
         {
             Layout.SetRatios(col, row);
@@ -815,6 +816,24 @@ public partial class MainWindow : Window
         menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
         menu.IsOpen = true;
         e.Handled = true;
+    }
+
+    // 칸 머리 단추. 그 칸의 세션을 고른 뒤 목록 머리 단추 · 메뉴와 같은 일을 한다.
+    private void OnPaneAction(string id, string action)
+    {
+        if (Find(id) is not { } session) return;
+        if (Selected != session) SessionList.SelectedItem = session;
+        switch (action)
+        {
+            case "restart": OnRestart(this, new RoutedEventArgs()); break;
+            case "stop": OnStop(this, new RoutedEventArgs()); break;
+            case "more":
+                var menu = (ContextMenu)Resources["SessionMenu"];
+                menu.PlacementTarget = Web;
+                menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+                menu.IsOpen = true;
+                break;
+        }
     }
 
     private void OnOpenFolder(object sender, RoutedEventArgs e)

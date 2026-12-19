@@ -57,7 +57,7 @@ function Watch([int]$i, [scriptblock]$Done, [int]$Seconds = $Timeout) {
     $deadline = (Get-Date).AddSeconds($Seconds)
     do {
         $t = Item $i
-        $st = ($t -split ' \| ')[2]
+        $st = ($t -split ' \| ')[1]  # 이름 | 상태 | CLI | 폴더
         if ($st -and ($seen.Count -eq 0 -or $seen[$seen.Count - 1] -ne $st)) { $seen.Add($st) }
         if (& $Done $t) { break }
         Start-Sleep -Milliseconds 300
