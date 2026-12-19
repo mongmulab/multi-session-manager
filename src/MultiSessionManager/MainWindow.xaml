@@ -34,22 +34,48 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- 왼쪽: 세션 목록 -->
-        <DockPanel Grid.Column="0" Background="{StaticResource SidebarBrush}">
-            <Grid DockPanel.Dock="Top" Margin="16,12,8,6">
+        <!-- 왼쪽: 세션 목록. VS Code 탐색기처럼 머리 한 줄 + 촘촘한 목록. -->
+        <DockPanel x:Name="Sidebar" Grid.Column="0" Background="{StaticResource SidebarBrush}">
+            <!-- 머리: 이름 · 개수 · 고른 세션 다루기(목록 위에 마우스가 있거나 키보드로 들어오면 또렷해진다) · 새 세션 -->
+            <Grid DockPanel.Dock="Top" Height="35" Margin="16,0,6,0">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="{l:T list.header}" FontSize="13" FontWeight="SemiBold" />
-                    <Border Margin="8,0,0,0" Padding="7,1" CornerRadius="8" Background="#2D2D2D" VerticalAlignment="Center">
-                        <TextBlock x:Name="SessionCount" Text="0" FontSize="11" Foreground="{StaticResource SubtleTextBrush}" />
+                    <TextBlock Text="{l:T list.header}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource SubtleTextBrush}" />
+                    <Border Margin="8,0,0,0" Padding="6,0,6,1" CornerRadius="8" Background="#2D2D2D" VerticalAlignment="Center">
+                        <TextBlock x:Name="SessionCount" Text="0" FontSize="10" Foreground="{StaticResource SubtleTextBrush}" />
                     </Border>
                 </StackPanel>
-                <Button x:Name="NewButton" Style="{StaticResource IconButton}" HorizontalAlignment="Right" Content="&#xE710;"
-                        Click="OnNewSession" ToolTip="{l:T new.tip}" AutomationProperties.Name="{l:T new.name}" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <StackPanel x:Name="SessionActions" Orientation="Horizontal">
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Setter Property="Opacity" Value="0.35" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsMouseOver, ElementName=Sidebar}" Value="True">
+                                        <Setter Property="Opacity" Value="1" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsKeyboardFocusWithin, ElementName=Sidebar}" Value="True">
+                                        <Setter Property="Opacity" Value="1" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
+                        <Button x:Name="RestartButton" Style="{StaticResource ViewActionButton}" Content="&#xE768;" Click="OnRestart"
+                                ToolTip="{l:T restart.tip}" AutomationProperties.Name="{l:T menu.restart}" />
+                        <Button x:Name="StopButton" Style="{StaticResource ViewActionButton}" Content="&#xE71A;" Click="OnStop"
+                                ToolTip="{l:T stop.tip}" AutomationProperties.Name="{l:T menu.stop}" />
+                        <Button x:Name="RenameButton" Style="{StaticResource ViewActionButton}" Content="&#xE70F;" Click="OnRename"
+                                ToolTip="{l:T rename.tip}" AutomationProperties.Name="{l:T menu.rename}" />
+                        <Button x:Name="CloseButton" Style="{StaticResource ViewActionButton}" Content="&#xE711;" Click="OnClose"
+                                ToolTip="{l:T close.tip}" AutomationProperties.Name="{l:T close.name}" />
+                    </StackPanel>
+                    <Button x:Name="NewButton" Style="{StaticResource ViewActionButton}" Content="&#xE710;"
+                            Click="OnNewSession" ToolTip="{l:T new.tip}" AutomationProperties.Name="{l:T new.name}" />
+                </StackPanel>
             </Grid>
 
             <!-- 세션 찾기: 이름·폴더·CLI·상태로 거른다. 한글 초성도 된다. -->
-            <Grid x:Name="SearchPanel" DockPanel.Dock="Top" Margin="12,0,10,6">
-                <TextBox x:Name="SearchBox" Padding="22,3,22,3" TextChanged="OnSearchChanged" PreviewKeyDown="OnSearchKeyDown"
+            <Grid x:Name="SearchPanel" DockPanel.Dock="Top" Margin="10,0,10,6">
+                <TextBox x:Name="SearchBox" Padding="22,2,22,2" TextChanged="OnSearchChanged" PreviewKeyDown="OnSearchKeyDown"
                          AutomationProperties.Name="{l:T search.name}" ToolTip="{l:T search.tip}" />
                 <TextBlock Text="&#xE721;" FontFamily="{StaticResource IconFont}" FontSize="11" Foreground="{StaticResource MutedTextBrush}"
                            Margin="7,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" />
@@ -59,38 +85,6 @@
                         Content="&#xE711;" Click="OnSearchClear" Visibility="Collapsed" AutomationProperties.Name="{l:T search.clear}" />
             </Grid>
 
-            <!-- 아래: 고른 세션 다루기 · 화면 나누기 -->
-            <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="10,8">
-                <Grid>
-                    <StackPanel Orientation="Horizontal">
-                        <Button x:Name="RestartButton" Style="{StaticResource IconButton}" Content="&#xE768;" Click="OnRestart"
-                                ToolTip="{l:T restart.tip}" AutomationProperties.Name="{l:T menu.restart}" />
-                        <Button x:Name="StopButton" Style="{StaticResource IconButton}" Content="&#xE71A;" Click="OnStop"
-                                ToolTip="{l:T stop.tip}" AutomationProperties.Name="{l:T menu.stop}" />
-                        <Button x:Name="RenameButton" Style="{StaticResource IconButton}" Content="&#xE70F;" Click="OnRename"
-                                ToolTip="{l:T rename.tip}" AutomationProperties.Name="{l:T menu.rename}" />
-                        <Button x:Name="CloseButton" Style="{StaticResource IconButton}" Content="&#xE711;" Click="OnClose"
-                                ToolTip="{l:T close.tip}" AutomationProperties.Name="{l:T close.name}" />
-                    </StackPanel>
-                    <Border HorizontalAlignment="Right" Background="#252526" CornerRadius="6" Padding="2">
-                        <StackPanel Orientation="Horizontal">
-                            <Button x:Name="Layout1Button" Style="{StaticResource SegmentButton}" CommandParameter="1" Click="OnLayoutButton"
-                                    ToolTip="{l:T layout1.tip}" AutomationProperties.Name="{l:T layout1.name}">
-                                <Path Data="M0.5,0.5 H15.5 V11.5 H0.5 Z" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2" />
-                            </Button>
-                            <Button x:Name="Layout2Button" Style="{StaticResource SegmentButton}" CommandParameter="2" Click="OnLayoutButton"
-                                    ToolTip="{l:T layout2.tip}" AutomationProperties.Name="{l:T layout2.name}">
-                                <Path Data="M0.5,0.5 H15.5 V11.5 H0.5 Z M8,0.5 V11.5" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2" />
-                            </Button>
-                            <Button x:Name="Layout4Button" Style="{StaticResource SegmentButton}" CommandParameter="4" Click="OnLayoutButton"
-                                    ToolTip="{l:T layout4.tip}" AutomationProperties.Name="{l:T layout4.name}">
-                                <Path Data="M0.5,0.5 H15.5 V11.5 H0.5 Z M8,0.5 V11.5 M0.5,6 H15.5" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2" />
-                            </Button>
-                        </StackPanel>
-                    </Border>
-                </Grid>
-            </Border>
-
             <Grid>
                 <ListBox x:Name="SessionList" Background="Transparent" BorderThickness="0" Padding="0,2"
                          ItemContainerStyle="{StaticResource SessionItem}"
@@ -99,32 +93,34 @@
                          PreviewMouseRightButtonDown="OnListRightButtonDown" ContextMenu="{StaticResource SessionMenu}">
                     <ListBox.ItemTemplate>
                         <DataTemplate>
+                            <!-- 두 줄: 이름(+ 새 결과 · ⋯) / 상태 · CLI · vault · 폴더. 글 순서는 E2E 가 읽는 순서다(이름 | 상태 | CLI | 폴더). -->
                             <Grid Background="Transparent">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="18" />
+                                    <ColumnDefinition Width="16" />
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="20" />
+                                    <RowDefinition Height="18" />
+                                </Grid.RowDefinitions>
                                 <!-- 상태 점: 작업 중 파랑 · 입력 대기 초록 · 확인 필요 주황 · 오류 빨강 · 그 밖은 회색 -->
-                                <Ellipse x:Name="Dot" Width="8" Height="8" Margin="0,6,0,0" VerticalAlignment="Top" HorizontalAlignment="Left" Fill="{StaticResource IdleDotBrush}" />
-                                <StackPanel Grid.Column="1">
-                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Text="{Binding WorkingDirectory}" Foreground="{StaticResource MutedTextBrush}" FontSize="11" Margin="0,1,0,0"
+                                <Ellipse x:Name="Dot" Width="7" Height="7" VerticalAlignment="Center" HorizontalAlignment="Left" Fill="{StaticResource IdleDotBrush}" />
+                                <TextBlock Grid.Column="1" Text="{Binding Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                <DockPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3" LastChildFill="True">
+                                    <TextBlock x:Name="State" DockPanel.Dock="Left" Text="{Binding StatusText}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" VerticalAlignment="Center" />
+                                    <Ellipse DockPanel.Dock="Left" Width="2" Height="2" Margin="6,1,6,0" Fill="{StaticResource MutedTextBrush}" VerticalAlignment="Center" />
+                                    <TextBlock DockPanel.Dock="Left" Text="{Binding AgentLabel}" FontSize="11" Foreground="{StaticResource MutedTextBrush}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="VaultBadge" DockPanel.Dock="Left" Text="{Binding VaultLabel}" Margin="6,0,0,0" FontSize="11" Foreground="#7FA7D9" VerticalAlignment="Center" />
+                                    <Ellipse DockPanel.Dock="Left" Width="2" Height="2" Margin="6,1,6,0" Fill="{StaticResource MutedTextBrush}" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding WorkingDirectory}" Foreground="{StaticResource MutedTextBrush}" FontSize="11" VerticalAlignment="Center"
                                                TextTrimming="CharacterEllipsis" ToolTip="{Binding WorkingDirectory}" />
-                                    <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
-                                        <Border Margin="0,0,6,0" Padding="5,0,5,1" CornerRadius="3" BorderThickness="1" BorderBrush="{StaticResource BorderBrush}" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding AgentLabel}" FontSize="10" Foreground="{StaticResource SubtleTextBrush}" />
-                                        </Border>
-                                        <Border x:Name="VaultBadge" Margin="0,0,6,0" Padding="5,0,5,1" CornerRadius="3" BorderThickness="1" BorderBrush="#3A4A5E" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding VaultLabel}" FontSize="10" Foreground="{StaticResource SubtleTextBrush}" />
-                                        </Border>
-                                        <TextBlock x:Name="State" Text="{Binding StatusText}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" VerticalAlignment="Center" />
-                                        <Border x:Name="Fresh" Margin="6,0,0,0" Padding="6,0,6,1" CornerRadius="7" Background="{StaticResource AccentBrush}" Visibility="Collapsed" VerticalAlignment="Center">
-                                            <TextBlock Text="{l:T list.fresh}" FontSize="10" Foreground="White" />
-                                        </Border>
-                                    </StackPanel>
-                                </StackPanel>
-                                <Button x:Name="More" Grid.Column="2" Style="{StaticResource IconButton}" Width="24" Height="24" FontSize="12" VerticalAlignment="Top"
+                                </DockPanel>
+                                <Border x:Name="Fresh" Grid.Column="2" Margin="4,0,2,0" Padding="6,0,6,1" CornerRadius="7" Background="{StaticResource AccentBrush}" Visibility="Collapsed" VerticalAlignment="Center">
+                                    <TextBlock Text="{l:T list.fresh}" FontSize="10" Foreground="White" />
+                                </Border>
+                                <Button x:Name="More" Grid.Column="3" Style="{StaticResource ViewActionButton}" Width="20" Height="20" FontSize="12" VerticalAlignment="Center"
                                         Content="&#xE712;" Click="OnMoreClick" ToolTip="{l:T menu.more}" AutomationProperties.Name="{l:T menu.more}" Visibility="Hidden" />
                             </Grid>
                             <DataTemplate.Triggers>
@@ -198,13 +194,28 @@
         </Popup>
 
         <!-- 상태줄: 왼쪽은 보고 있는 세션, 오른쪽은 상태별 세션 수 -->
-        <Border Grid.Row="1" Grid.ColumnSpan="3" Background="{StaticResource WindowBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="12,4">
+        <Border Grid.Row="1" Grid.ColumnSpan="3" Background="{StaticResource WindowBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="10,1" Height="24">
             <DockPanel>
                 <TextBlock x:Name="VersionText" DockPanel.Dock="Right" Foreground="{StaticResource MutedTextBrush}" FontSize="11" Margin="10,0,0,0" VerticalAlignment="Center" />
                 <Button x:Name="StoreButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="24" Height="20" FontSize="12" Margin="10,0,0,0"
                         Content="&#xE8B7;" Click="OnStoreButton" AutomationProperties.Name="{l:T store.name}" />
                 <Button x:Name="AppMenuButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="24" Height="20" FontSize="12" Margin="6,0,0,0"
                         Content="&#xE713;" Click="OnAppMenu" ToolTip="{l:T appmenu.tip}" AutomationProperties.Name="{l:T appmenu.name}" />
+                <!-- 화면 나누기: VS Code 의 배치 단추처럼 오른쪽 아래에 작게 -->
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="10,0,0,0" VerticalAlignment="Center">
+                    <Button x:Name="Layout1Button" Style="{StaticResource SegmentButton}" CommandParameter="1" Click="OnLayoutButton"
+                            ToolTip="{l:T layout1.tip}" AutomationProperties.Name="{l:T layout1.name}">
+                        <Path Data="M0.5,0.5 H13.5 V10.5 H0.5 Z" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1" />
+                    </Button>
+                    <Button x:Name="Layout2Button" Style="{StaticResource SegmentButton}" CommandParameter="2" Click="OnLayoutButton"
+                            ToolTip="{l:T layout2.tip}" AutomationProperties.Name="{l:T layout2.name}">
+                        <Path Data="M0.5,0.5 H13.5 V10.5 H0.5 Z M7,0.5 V10.5" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1" />
+                    </Button>
+                    <Button x:Name="Layout4Button" Style="{StaticResource SegmentButton}" CommandParameter="4" Click="OnLayoutButton"
+                            ToolTip="{l:T layout4.tip}" AutomationProperties.Name="{l:T layout4.name}">
+                        <Path Data="M0.5,0.5 H13.5 V10.5 H0.5 Z M7,0.5 V10.5 M0.5,5.5 H13.5" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1" />
+                    </Button>
+                </StackPanel>
                 <StackPanel x:Name="SummaryPanel" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" />
                 <Button x:Name="UpdateStatus" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Height="20" Width="Auto" Padding="6,0" Margin="10,0,0,0"
                         FontFamily="{StaticResource UiFont}" FontSize="11" Foreground="{StaticResource AccentBrush}" Click="OnUpdateStatus" Visibility="Collapsed" />

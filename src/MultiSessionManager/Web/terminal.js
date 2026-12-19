@@ -1,7 +1,7 @@
 // WebView2 하나 안에 세션마다 xterm 인스턴스를 하나씩 두고, 1·2·4칸으로 나눠 보여 준다.
 // 호스트(C#)와는 JSON 메시지로만 이야기한다.
 //   호스트 → 여기: create · layout · title · out · exit · dispose
-//   여기 → 호스트: ready · in · resize · focus · ratios · command
+//   여기 → 호스트: ready · in · resize · focus · ratios · command · paneAction
 (() => {
   'use strict';
 
@@ -11,14 +11,16 @@
 
   // 화면 글자. 언어는 호스트가 주소(?lang=)로 알려 준다. 앱 쪽 표는 Localization/Strings.cs 에 있다.
   const TEXT = {
-    ko: { emptyPane: '왼쪽 목록에서 세션을 고르면 이 칸에 열립니다.', emptyPage: '왼쪽에서 세션을 만들거나 고르세요.' },
-    en: { emptyPane: 'Pick a session from the list to open it in this pane.', emptyPage: 'Create or pick a session on the left.' },
+    ko: { emptyPane: '왼쪽 목록에서 세션을 고르면 이 칸에 열립니다.', emptyPage: '왼쪽에서 세션을 만들거나 고르세요.',
+          restart: '다시 시작', stop: '멈추기', more: '더 보기' },
+    en: { emptyPane: 'Pick a session from the list to open it in this pane.', emptyPage: 'Create or pick a session on the left.',
+          restart: 'Restart', stop: 'Stop', more: 'More' },
   };
   const lang = new URLSearchParams(location.search).get('lang') === 'en' ? 'en' : 'ko';
   const text = (key) => TEXT[lang][key];
   document.documentElement.lang = lang;
 
-  const GUTTER = 6;
+  const GUTTER = 1; // 보이는 선의 굵기. 잡는 자리는 CSS 에서 넓힌다.
   const panesEl = document.getElementById('panes');
   const emptyEl = document.getElementById('empty');
   emptyEl.textContent = text('emptyPage');
@@ -54,7 +56,21 @@
     titleEl.className = 'pane-title';
     const statusEl = document.createElement('span');
     statusEl.className = 'pane-status';
-    head.append(titleEl, statusEl);
+    // 칸 머리 단추. 누르면 호스트가 이 세션을 고른 뒤 같은 동작(목록 머리 단추 · 메뉴)을 한다.
+    const actions = document.createElement('span');
+    actions.className = 'pane-actions';
+    for (const [action, glyph] of [['restart', '\uE768'], ['stop', '\uE71A'], ['more', '\uE712']]) {
+      const b = document.createElement('button');
+      b.textContent = glyph;
+      b.title = text(action);
+      b.setAttribute('aria-label', text(action));
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        post({ t: 'paneAction', id, action });
+      });
+      actions.appendChild(b);
+    }
+    head.append(titleEl, statusEl, actions);
     const host = document.createElement('div');
     host.className = 'term';
     pane.append(head, host);
@@ -148,8 +164,8 @@
     gutterV.style.display = twoCols ? 'block' : 'none';
     gutterH.style.display = twoRows ? 'block' : 'none';
 
-    for (const entry of terms.values()) entry.pane.classList.remove('visible', 'focused');
-    placeholders.forEach((el) => el && el.classList.remove('visible', 'focused'));
+    for (const entry of terms.values()) entry.pane.classList.remove('visible', 'focused', 'active');
+    placeholders.forEach((el) => el && el.classList.remove('visible', 'focused', 'active'));
 
     slots.forEach((id, i) => {
       const area = AREA[i];
@@ -158,6 +174,7 @@
       el.style.gridRow = String(area.row);
       el.classList.add('visible');
       el.classList.toggle('focused', mode > 1 && i === focus);
+      el.classList.toggle('active', i === focus);
     });
 
     emptyEl.classList.toggle('hidden', slots.some((id) => id && terms.has(id)) || mode > 1);

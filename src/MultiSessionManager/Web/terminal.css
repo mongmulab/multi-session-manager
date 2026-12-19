@@ -3,9 +3,9 @@
   --term: #1e1e1e;
   --fg: #e6e6e6;
   --muted: #8a8a8a;
-  --head: #1f1f1f;
-  --head-focused: #252a33;
-  --gutter: #181818;
+  --head: #181818;
+  --head-active: #1e1e1e;
+  --gutter: #2b2b2b;
   --line: #2b2b2b;
   --accent: #2f81f7;
   --working: #3b9eff;
@@ -24,9 +24,10 @@ html, body {
   font-family: "Segoe UI", "Malgun Gothic", sans-serif;
 }
 
+/* VS Code 편집기 무리처럼 칸 사이 여백 없이 1px 선으로만 나눈다 */
 #panes {
   position: absolute;
-  inset: 6px;
+  inset: 0;
   display: grid;
   grid-template-columns: 1fr;
   grid-template-rows: 1fr;
@@ -37,8 +38,6 @@ html, body {
   min-width: 0;
   min-height: 0;
   box-sizing: border-box;
-  border: 1px solid var(--line);
-  border-radius: 6px;
   overflow: hidden;
   background: var(--term);
 }
@@ -55,35 +54,70 @@ html, body {
   color: var(--muted);
   font-size: 13px;
   background: #1b1b1c;
-  border-style: dashed;
 }
 
-.pane.focused, .slot-empty.focused {
-  border-color: var(--accent);
+.slot-empty.focused {
+  box-shadow: inset 0 2px 0 var(--accent);
 }
 
+/* 칸 머리 = VS Code 탭 한 줄. 보고 있는 칸은 위에 강조선을 긋고 글자를 밝힌다. */
 .pane-head {
   flex: none;
   display: flex;
   gap: 10px;
   align-items: center;
-  height: 28px;
-  padding: 0 10px;
+  height: 30px;
+  padding: 0 4px 0 12px;
   background: var(--head);
   border-bottom: 1px solid var(--line);
   font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
+  color: var(--muted);
+}
+
+.pane.active .pane-head {
+  background: var(--head-active);
+  color: var(--fg);
 }
 
 .pane.focused .pane-head {
-  background: var(--head-focused);
+  box-shadow: inset 0 2px 0 var(--accent);
 }
 
 .pane-title {
-  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* 머리 오른쪽 단추: 마우스를 올린 칸과 보고 있는 칸에만 보인다 */
+.pane-actions {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+  visibility: hidden;
+}
+
+.pane:hover .pane-actions, .pane.active .pane-actions {
+  visibility: visible;
+}
+
+.pane-actions button {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets";
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.pane-actions button:hover {
+  background: #2d2d2d;
+  color: var(--fg);
 }
 
 /* 상태: 색 점 + 글. 색은 목록과 같다. */
@@ -115,10 +149,10 @@ html, body {
   50% { opacity: 0.35; }
 }
 
-/* 보지 않는 사이 끝난 칸: 머리 오른쪽에 표시 */
-.pane.attention .pane-head::after {
+/* 보지 않는 사이 끝난 칸: 상태 옆에 표시 */
+.pane.attention .pane-status::after {
   content: "새 결과";
-  margin-left: auto;
+  margin-left: 8px;
   padding: 1px 7px;
   border-radius: 8px;
   background: var(--accent);
@@ -133,10 +167,18 @@ html, body {
   background: var(--term);
 }
 
+/* 칸막이는 1px 이지만 잡는 자리는 양쪽 3px 씩 넓힌다 */
 .gutter {
   display: none;
+  position: relative;
   background: var(--gutter);
   z-index: 2;
+}
+
+.gutter::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
 }
 
 .gutter-v {

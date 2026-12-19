@@ -31,6 +31,8 @@ public sealed class TerminalBridge : IDisposable
     public event Action<int>? FocusRequested;
     public event Action<double, double>? RatiosChanged;
     public event Action<string>? Command;
+    /// <summary>칸 머리 단추(세션 ID, restart · stop · more).</summary>
+    public event Action<string, string>? PaneAction;
 
     public TerminalBridge()
     {
@@ -135,6 +137,9 @@ public sealed class TerminalBridge : IDisposable
                 break;
             case "command":
                 Command?.Invoke(root.GetProperty("name").GetString() ?? "");
+                break;
+            case "paneAction":
+                PaneAction?.Invoke(root.GetProperty("id").GetString()!, root.GetProperty("action").GetString() ?? "");
                 break;
             case "ratios":
                 RatiosChanged?.Invoke(root.GetProperty("col").GetDouble(), root.GetProperty("row").GetDouble());
