@@ -4,63 +4,99 @@
         xmlns:l="clr-namespace:MultiSessionManager.Localization"
         Title="{l:T diff.title}" Width="1080" Height="720" MinWidth="640" MinHeight="360"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
-        Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource TextBrush}"
+        Background="{StaticResource WindowBrush}" Foreground="{StaticResource TextBrush}"
         FontFamily="{StaticResource UiFont}" FontSize="13">
-    <DockPanel Margin="16,14,16,14">
-        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                <Button x:Name="RefreshButton" Content="{l:T diff.refresh}" MinWidth="80" Margin="0,0,8,0" Click="OnRefresh" />
-                <Button Content="{l:T common.close}" IsCancel="True" MinWidth="80" Click="OnClose" />
-            </StackPanel>
-            <StackPanel VerticalAlignment="Center">
-                <TextBlock x:Name="FolderText" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                <TextBlock x:Name="SummaryText" Foreground="{StaticResource SubtleTextBrush}" FontSize="12" Margin="0,2,0,0" />
-            </StackPanel>
-        </DockPanel>
+    <!-- VS Code 의 변경 보기처럼: 머리 한 줄 · 왼쪽 파일 목록 · 오른쪽 줄 번호 붙은 diff. 칸은 1px 선으로만 나눈다. -->
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,8,8,8">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="RefreshButton" Style="{StaticResource ViewActionButton}" Content="&#xE72C;" Click="OnRefresh"
+                            ToolTip="{l:T diff.refresh}" AutomationProperties.Name="{l:T diff.refresh}" />
+                    <Button Style="{StaticResource ViewActionButton}" Content="&#xE711;" IsCancel="True" Click="OnClose"
+                            ToolTip="{l:T common.close}" AutomationProperties.Name="{l:T common.close}" />
+                </StackPanel>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="FolderText" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="SummaryText" Foreground="{StaticResource SubtleTextBrush}" FontSize="12" Margin="0,1,0,0" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
         <Grid>
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="300" MinWidth="160" />
-                <ColumnDefinition Width="6" />
+                <ColumnDefinition Width="280" MinWidth="160" />
+                <ColumnDefinition Width="1" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="6">
-                <ListBox x:Name="FileList" AutomationProperties.Name="{l:T diff.files}" Background="Transparent" BorderThickness="0"
-                         Foreground="{StaticResource TextBrush}" SelectionChanged="OnFileSelected"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox x:Name="FileList" AutomationProperties.Name="{l:T diff.files}" Background="{StaticResource SidebarBrush}" BorderThickness="0" Padding="0,4"
+                     Foreground="{StaticResource TextBrush}" SelectionChanged="OnFileSelected"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" ItemContainerStyle="{StaticResource FlatItem}">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel ToolTip="{Binding Display}">
+                            <TextBlock x:Name="Letter" DockPanel.Dock="Right" Text="{Binding Letter}" Margin="8,0,0,0" FontFamily="Cascadia Mono, Consolas" FontSize="12"
+                                       Foreground="{StaticResource SubtleTextBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <!-- 글자 색: 바뀜 노랑 · 새 파일 초록 · 지움 빨강(VS Code 와 같은 뜻) -->
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding Letter}" Value="M">
+                                <Setter TargetName="Letter" Property="Foreground" Value="{StaticResource NeedsInputBrush}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Letter}" Value="A">
+                                <Setter TargetName="Letter" Property="Foreground" Value="{StaticResource WaitingBrush}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Letter}" Value="?">
+                                <Setter TargetName="Letter" Property="Foreground" Value="{StaticResource WaitingBrush}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Letter}" Value="D">
+                                <Setter TargetName="Letter" Property="Foreground" Value="{StaticResource FailedBrush}" />
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <GridSplitter Grid.Column="1" Width="1" HorizontalAlignment="Stretch" Background="{StaticResource BorderBrush}" />
+            <Grid Grid.Column="2" Background="#1E1E1E">
+                <ListBox x:Name="DiffLines" AutomationProperties.Name="{l:T diff.lines}" Background="Transparent" BorderThickness="0"
+                         FontFamily="Cascadia Mono, Consolas, Malgun Gothic" FontSize="12.5"
+                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                         ScrollViewer.HorizontalScrollBarVisibility="Auto" SelectionMode="Extended">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="Background" Value="{Binding Background}" />
+                            <Setter Property="Foreground" Value="{Binding Foreground}" />
+                            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <Border x:Name="Bd" Background="{TemplateBinding Background}">
+                                            <ContentPresenter />
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource SelectedBrush}" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
                     <ListBox.ItemTemplate>
                         <DataTemplate>
-                            <DockPanel ToolTip="{Binding Display}">
-                                <TextBlock DockPanel.Dock="Left" Text="{Binding Letter}" Width="16" FontFamily="Cascadia Mono, Consolas" Foreground="{StaticResource SubtleTextBrush}" />
-                                <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis" />
-                            </DockPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <!-- 줄 번호 칸: 옛 파일 · 새 파일 -->
+                                <TextBlock Text="{Binding OldNo}" Width="44" TextAlignment="Right" Foreground="#6E7681" />
+                                <TextBlock Text="{Binding NewNo}" Width="44" TextAlignment="Right" Foreground="#6E7681" />
+                                <TextBlock Text="{Binding Text}" Margin="14,0,12,0" />
+                            </StackPanel>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
-            </Border>
-            <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Stretch" Background="Transparent" />
-            <Border Grid.Column="2" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="6" Background="{StaticResource WindowBrush}">
-                <Grid>
-                    <ListBox x:Name="DiffLines" AutomationProperties.Name="{l:T diff.lines}" Background="Transparent" BorderThickness="0"
-                             FontFamily="Cascadia Mono, Consolas, Malgun Gothic" FontSize="12.5"
-                             VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
-                             ScrollViewer.HorizontalScrollBarVisibility="Auto" SelectionMode="Extended">
-                        <ListBox.ItemContainerStyle>
-                            <Style TargetType="ListBoxItem">
-                                <Setter Property="Padding" Value="8,0" />
-                                <Setter Property="Background" Value="{Binding Background}" />
-                                <Setter Property="Foreground" Value="{Binding Foreground}" />
-                            </Style>
-                        </ListBox.ItemContainerStyle>
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <TextBlock Text="{Binding Text}" />
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                    <TextBlock x:Name="EmptyText" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" Margin="24"
-                               Foreground="{StaticResource SubtleTextBrush}" Visibility="Collapsed" />
-                </Grid>
-            </Border>
+                <TextBlock x:Name="EmptyText" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" Margin="24"
+                           Foreground="{StaticResource SubtleTextBrush}" Visibility="Collapsed" />
+            </Grid>
         </Grid>
     </DockPanel>
 </Window>
