@@ -89,7 +89,13 @@ public partial class MainWindow : Window
 
             // Codex 는 대화 ID 를 띄운 뒤에야 알 수 있다. 떠 있는 동안 가끔 기록을 보고 묶어 둔다(앱이 갑자기 꺼져도 이어 가게).
             _bindTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
-            _bindTimer.Tick += async (_, _) => await BindRunningAsync();
+            _bindTimer.Tick += async (_, _) =>
+            {
+                await BindRunningAsync();
+                // 바뀐 파일 수: Hook 이 없는 CLI(agy · Gemini)도 따라가도록 떠 있는 세션을 가끔 센다.
+                foreach (var s in _manager.Sessions.Where(s => s.IsRunning).ToList())
+                    _ = RefreshChangedAsync(s);
+            };
             _bindTimer.Start();
         }
 
@@ -295,6 +301,8 @@ public partial class MainWindow : Window
     {
         if (Find(id) is not { } session) return;
         session.ReportActivity(activity);
+        // 턴이 끝나거나 확인을 기다리면 그 사이 바뀐 파일을 다시 센다.
+        if (activity is AgentActivity.Waiting or AgentActivity.NeedsInput) _ = RefreshChangedAsync(session);
         // 지금 보고 있는 세션이 아니면 표시를 남긴다. 보는 순간 지운다.
         if (activity is AgentActivity.Waiting or AgentActivity.NeedsInput or AgentActivity.Failed && !IsWatching(session))
         {
@@ -306,6 +314,55 @@ public partial class MainWindow : Window
                 ShowToast(session, activity);
         }
         UpdateFocusStatus();
+    }
+
+    // ── 바뀐 파일 수 ──────────────────────────────────────────────
+
+    private readonly HashSet<string> _counting = [];
+
+    private async Task CaptureBaselineAsync(Session session)
+    {
+        session.Baseline = null;
+        session.ChangedFiles = 0;
+        var dir = session.WorkingDirectory;
+        var (root, baseline) = await Task.Run(() =>
+        {
+            try
+            {
+                var r = Git.GitWorktree.RepositoryRoot(dir);
+                return (r, r is null ? null : Git.GitDiff.Snapshot(r));
+            }
+            catch (Exception ex)
+            {
+                AppLog.Info($"시작 기준을 못 찍음 {dir}: {ex.Message}");
+                return (null, null);
+            }
+        });
+        session.RepoRoot = root;
+        session.Baseline = baseline;
+        if (baseline is not null) AppLog.Info($"시작 기준 {session.Id} {baseline.Rev[..Math.Min(10, baseline.Rev.Length)]}");
+    }
+
+    private async Task RefreshChangedAsync(Session session)
+    {
+        if (session.RepoRoot is not { } root || session.Baseline is not { } baseline || !_counting.Add(session.Id)) return;
+        try
+        {
+            var (changes, error) = await Task.Run(() => Git.GitDiff.Changes(root, baseline));
+            if (error is null) session.ChangedFiles = changes.Count;
+        }
+        finally
+        {
+            _counting.Remove(session.Id);
+        }
+    }
+
+    private void OnChangedClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: Session session }) return;
+        SessionList.SelectedItem = session;
+        _ = ShowDiffAsync();
+        e.Handled = true;
     }
 
     private bool IsWatching(Session session) => IsActive && Layout.FocusedSessionId == session.Id;
@@ -549,6 +606,8 @@ public partial class MainWindow : Window
     {
         var (cols, rows) = _sizes.TryGetValue(session.Id, out var size) ? size : (120, 30);
         var watch = System.Diagnostics.Stopwatch.StartNew();
+        // "이 세션이 무엇을 바꿨나" 의 기준: CLI 가 일을 시작하기 전의 작업 트리.
+        _ = CaptureBaselineAsync(session);
         try
         {
             var resumed = await _manager!.StartAsync(session, cols, rows);
@@ -652,6 +711,7 @@ public partial class MainWindow : Window
     private async Task ShowDiffAsync()
     {
         if (Selected is not { } session) return;
+        AppLog.Info($"변경 보기 열기 {session.Id}");
         var root = await Task.Run(() => Git.GitWorktree.RepositoryRoot(session.WorkingDirectory));
         if (root is null)
         {
@@ -663,7 +723,15 @@ public partial class MainWindow : Window
             open.Activate();
             return;
         }
-        new DiffDialog(root, session.Title) { Owner = this, Tag = root }.Show();
+        try
+        {
+            new DiffDialog(root, session.Title, session) { Owner = this, Tag = root }.Show();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error($"변경 보기 창을 못 엶 {root}", ex);
+            SetStatus(Loc.F("diff.failed", ex.Message));
+        }
     }
 
     /// <summary>선택한 세션의 저장소에서 작업 트리(새 브랜치)를 만들고 같은 CLI 로 새 세션을 연다.</summary>

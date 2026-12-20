@@ -24,6 +24,96 @@ public sealed class GitDiffTests : TempDirTest
     }
 
     [Fact]
+    public void Session_start_snapshot_shows_only_later_changes_and_leaves_the_repo_alone()
+    {
+        InitRepo();
+        // 세션 전부터 있던 변경: 고친 파일 · 스테이지한 새 파일 · 추적 안 하는 파일 둘
+        File.WriteAllText(Path.Combine(Repo, "a.txt"), "one\ntwo\nthree\nbefore\n");
+        File.WriteAllText(Path.Combine(Repo, "staged.txt"), "s\n");
+        Git("add", "staged.txt");
+        File.WriteAllText(Path.Combine(Repo, "notes.md"), "keep\n");
+        File.WriteAllText(Path.Combine(Repo, "scratch.md"), "v1\n");
+        var statusBefore = GitCli.Run(Repo, "status", "--porcelain").Output;
+        var stashBefore = GitCli.Run(Repo, "stash", "list").Output;
+
+        var baseline = Snapshot(Repo);
+        Assert.NotNull(baseline);
+        Assert.Equal(statusBefore, GitCli.Run(Repo, "status", "--porcelain").Output);
+        Assert.Equal(stashBefore, GitCli.Run(Repo, "stash", "list").Output);
+        Assert.Empty(Changes(Repo, baseline).Changes);
+
+        // 세션이 한 일: a.txt 를 더 고치고, old.txt 를 지우고, 새 파일을 만들고, 원래 있던 scratch.md 를 고친다.
+        File.AppendAllText(Path.Combine(Repo, "a.txt"), "after\n");
+        File.Delete(Path.Combine(Repo, "old.txt"));
+        File.WriteAllText(Path.Combine(Repo, "new.cs"), "class N {}\n");
+        File.WriteAllText(Path.Combine(Repo, "scratch.md"), "v2 longer\n");
+
+        var (changes, error) = Changes(Repo, baseline);
+        Assert.Null(error);
+        Assert.Equal(["a.txt", "new.cs", "old.txt", "scratch.md"], changes.Select(c => c.Path).Order());
+        Assert.Equal("D", changes.Single(c => c.Path == "old.txt").Letter);
+        // a.txt 의 diff 는 세션 뒤에 붙은 "after" 만 보인다("before" 는 기준에 들어 있다).
+        var diff = DiffFor(Repo, changes.Single(c => c.Path == "a.txt"), baseline);
+        Assert.Contains(diff, l => l.Kind == LineKind.Added && l.Text == "+after");
+        Assert.DoesNotContain(diff, l => l.Kind == LineKind.Added && l.Text == "+before");
+        // 마지막 커밋 대비는 그대로 전부 보인다.
+        Assert.Contains(Changes(Repo).Changes, c => c.Path == "notes.md");
+    }
+
+    [Fact]
+    public void Snapshot_without_changes_is_head_and_none_without_commits()
+    {
+        InitRepo();
+        var head = GitCli.Run(Repo, "rev-parse", "HEAD").Output.Trim();
+        Assert.Equal(head, Snapshot(Repo)!.Rev);
+
+        var empty = Path.Combine(Dir, "empty");
+        Directory.CreateDirectory(empty);
+        Assert.True(GitCli.Run(empty, "init", "-q").Ok);
+        Assert.Null(Snapshot(empty));
+    }
+
+    [Fact]
+    public void Branch_base_is_where_the_branch_split_from_main()
+    {
+        InitRepo();
+        Git("branch", "-M", "main");
+        Git("checkout", "-q", "-b", "feature");
+        File.WriteAllText(Path.Combine(Repo, "f.txt"), "feature\n");
+        Git("add", "-A");
+        Git("commit", "-q", "-m", "feature work");
+        File.WriteAllText(Path.Combine(Repo, "wip.txt"), "wip\n");
+
+        var (b, name) = BranchBase(Repo);
+        Assert.Equal("main", name);
+        Assert.NotNull(b);
+        Assert.Equal(["f.txt", "wip.txt"], Changes(Repo, b).Changes.Select(c => c.Path).Order());
+
+        Git("checkout", "-q", "main");
+        Assert.Null(BranchBase(Repo).Base);
+    }
+
+    [Fact]
+    public void Parses_name_status()
+    {
+        var list = ParseNameStatus("M\0a.txt\0D\0gone.txt\0A\0한글.md\0");
+        Assert.Equal(["a.txt", "gone.txt", "한글.md"], list.Select(c => c.Path));
+        Assert.Equal(["M", "D", "A"], list.Select(c => c.Letter));
+        Assert.Empty(ParseNameStatus(""));
+    }
+
+    [Theory]
+    [InlineData(@"src\a.cs", true)]
+    [InlineData(@".git\index", false)]
+    [InlineData(@".git\objects\ab\cd", false)]
+    [InlineData(@".git\HEAD", true)]
+    [InlineData(@".git\refs\heads\main", true)]
+    [InlineData(@".git", false)]
+    [InlineData(@".github\workflows\ci.yml", true)]
+    public void Watcher_ignores_git_internals_but_not_commits(string relative, bool matters) =>
+        Assert.Equal(matters, DiffDialog.WatchMatters(@"C:\r", Path.Combine(@"C:\r", relative)));
+
+    [Fact]
     public void Parses_porcelain_including_renames()
     {
         var list = ParseStatus(" M a.txt\0R  new.txt\0old.txt\0?? 한글 파일.md\0 D gone.txt\0");

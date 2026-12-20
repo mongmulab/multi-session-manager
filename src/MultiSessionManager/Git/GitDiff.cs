@@ -41,10 +41,94 @@ public static class GitDiff
         return list;
     }
 
-    public static (IReadOnlyList<FileChange> Changes, string? Error) Changes(string root)
+    /// <summary>
+    /// 비교 기준. Rev 는 커밋(세션 시작 때 찍은 작업 트리 사진이거나 기본 브랜치와 갈라진 곳)이고,
+    /// Untracked 는 그때 이미 있던 추적 안 하는 파일의 크기 · 고친 시각이다. 그대로인 것은 바뀐 것으로 치지 않는다.
+    /// </summary>
+    public sealed record Baseline(string Rev, IReadOnlyDictionary<string, (long Size, DateTime Written)> Untracked)
+    {
+        public static Baseline Of(string rev) => new(rev, new Dictionary<string, (long, DateTime)>());
+    }
+
+    /// <summary>마지막 커밋 대비(스테이지 여부 무관)와 새 파일.</summary>
+    public static (IReadOnlyList<FileChange> Changes, string? Error) Changes(string root) => Changes(root, null);
+
+    /// <summary>기준이 있으면 기준 커밋과 지금 작업 트리를 비교한다. 없으면 마지막 커밋 대비.</summary>
+    public static (IReadOnlyList<FileChange> Changes, string? Error) Changes(string root, Baseline? baseline)
     {
         var r = GitCli.Run(root, TimeSpan.FromSeconds(20), "-c", "core.quotepath=false", "status", "--porcelain=v1", "-z", "--untracked-files=all");
-        return r.Ok ? (ParseStatus(r.Output), null) : (Array.Empty<FileChange>(), r.FirstErrorLine);
+        if (!r.Ok) return (Array.Empty<FileChange>(), r.FirstErrorLine);
+        var status = ParseStatus(r.Output);
+        if (baseline is null) return (status, null);
+
+        var d = GitCli.Run(root, TimeSpan.FromSeconds(20), "-c", "core.quotepath=false", "diff", "--name-status", "-z", "--no-renames", baseline.Rev, "--");
+        if (!d.Ok) return (Array.Empty<FileChange>(), d.FirstErrorLine);
+        var list = ParseNameStatus(d.Output).ToList();
+        foreach (var u in status.Where(c => c.Untracked))
+            if (!UnchangedSince(root, u.Path, baseline)) list.Add(u);
+        return (list, null);
+    }
+
+    /// <summary><c>git diff --name-status -z --no-renames</c> 출력: 상태 글자와 경로가 번갈아 온다.</summary>
+    public static IReadOnlyList<FileChange> ParseNameStatus(string nameStatusZ)
+    {
+        var parts = nameStatusZ.Split('\0');
+        var list = new List<FileChange>();
+        for (var i = 0; i + 1 < parts.Length; i += 2)
+        {
+            if (parts[i].Length == 0) break;
+            list.Add(new FileChange(parts[i][..1] + " ", parts[i + 1], null));
+        }
+        return list;
+    }
+
+    private static bool UnchangedSince(string root, string relative, Baseline baseline)
+    {
+        if (!baseline.Untracked.TryGetValue(relative, out var then)) return false;
+        var info = new FileInfo(Path.Combine(root, relative));
+        return info.Exists && info.Length == then.Size && info.LastWriteTimeUtc == then.Written;
+    }
+
+    /// <summary>
+    /// 지금 작업 트리를 기준으로 찍는다(세션 시작 때). <c>git stash create</c> 는 커밋 객체만 만들고
+    /// 작업 트리 · 스테이지 · 스태시 목록은 건드리지 않는다. 바뀐 것이 없으면 HEAD 를 쓴다. 커밋이 없는 저장소면 null.
+    /// </summary>
+    public static Baseline? Snapshot(string root)
+    {
+        var stash = GitCli.Run(root, TimeSpan.FromSeconds(20), "stash", "create");
+        var rev = stash.Ok ? stash.Output.Trim() : "";
+        if (rev.Length == 0)
+        {
+            var head = GitCli.Run(root, TimeSpan.FromSeconds(5), "rev-parse", "--verify", "-q", "HEAD");
+            if (!head.Ok || head.Output.Trim().Length == 0) return null;
+            rev = head.Output.Trim();
+        }
+        var untracked = new Dictionary<string, (long, DateTime)>(StringComparer.OrdinalIgnoreCase);
+        var (changes, error) = Changes(root);
+        if (error is null)
+            foreach (var c in changes.Where(c => c.Untracked))
+            {
+                var info = new FileInfo(Path.Combine(root, c.Path));
+                if (info.Exists) untracked[c.Path] = (info.Length, info.LastWriteTimeUtc);
+            }
+        return new Baseline(rev, untracked);
+    }
+
+    /// <summary>기본 브랜치(origin/HEAD · main · master)와 갈라진 커밋. 지금 그 브랜치에 있거나 찾지 못하면 null.</summary>
+    public static (Baseline? Base, string Branch) BranchBase(string root)
+    {
+        var candidates = new List<string>();
+        var origin = GitCli.Run(root, TimeSpan.FromSeconds(5), "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD");
+        if (origin.Ok && origin.Output.Trim().Length > 0) candidates.Add(origin.Output.Trim());
+        candidates.AddRange(["main", "master", "origin/main", "origin/master"]);
+        var current = Branch(root);
+        foreach (var name in candidates)
+        {
+            if (name == current) return (null, name);
+            var mb = GitCli.Run(root, TimeSpan.FromSeconds(5), "merge-base", "HEAD", name);
+            if (mb.Ok && mb.Output.Trim().Length > 0) return (Baseline.Of(mb.Output.Trim()), name);
+        }
+        return (null, "");
     }
 
     /// <summary>지금 브랜치 이름. 분리된 HEAD 면 짧은 커밋, 커밋이 없으면 빈 글.</summary>
@@ -58,10 +142,13 @@ public static class GitDiff
     }
 
     /// <summary>파일 하나의 diff(마지막 커밋 대비, 스테이지 여부 무관). 새 파일은 내용 전체를 추가로 보여 준다.</summary>
-    public static IReadOnlyList<Line> DiffFor(string root, FileChange change)
+    public static IReadOnlyList<Line> DiffFor(string root, FileChange change) => DiffFor(root, change, null);
+
+    /// <summary>파일 하나의 diff. 기준이 있으면 기준 커밋 대비.</summary>
+    public static IReadOnlyList<Line> DiffFor(string root, FileChange change, Baseline? baseline)
     {
         if (change.Untracked) return NewFile(root, change.Path);
-        var args = new List<string> { "-c", "core.quotepath=false", "diff", "--no-color", "--no-ext-diff", "HEAD", "--" };
+        var args = new List<string> { "-c", "core.quotepath=false", "diff", "--no-color", "--no-ext-diff", baseline?.Rev ?? "HEAD", "--" };
         if (change.OldPath is not null) args.Add(change.OldPath);
         args.Add(change.Path);
         var r = GitCli.Run(root, TimeSpan.FromSeconds(30), [.. args]);
