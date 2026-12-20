@@ -8,9 +8,9 @@ Claude Code · Codex · Gemini CLI · Antigravity CLI(agy) 를 여러 개 띄우
 이 프로그램은 그 창들을 한 화면의 세션 목록으로 모읍니다.
 세션마다 이름과 폴더가 붙고, 앱을 껐다 켜도 세션마다 **같은 대화로** 이어집니다.
 
-![세션 넷을 4칸으로 띄우고, 권한을 묻는 세션이 목록에 확인 필요로 뜬 화면](docs/images/main_status.png)
+![세션 넷을 4칸으로 띄운 화면. 왼쪽은 두 줄 세션 목록, 칸마다 탭 모양 머리와 다시 시작 · 멈추기 단추가 있다](docs/images/main_status.png)
 
-> 지금은 0.7.0 입니다. Codex · Gemini CLI · Antigravity CLI(agy), Codex 상태 표시, 명령 팔레트, Obsidian vault 연결, 프리셋, 작업 트리 세션, 변경 보기까지 들어 있습니다. Windows 10 1809 이상, Windows 전용입니다.
+> 지금은 0.8.0 입니다. Codex · Gemini CLI · Antigravity CLI(agy), Codex 상태 표시, 명령 팔레트, Obsidian vault 연결, 프리셋, 작업 트리 세션, 변경 보기(세션 시작 대비 · 자동 새로 고침)까지 들어 있습니다. 화면은 VS Code 처럼 촘촘하게 다시 짰습니다. Windows 10 1809 이상, Windows 전용입니다.
 
 ## 할 수 있는 것
 
@@ -229,6 +229,7 @@ E2E 는 칸을 바꿀 때마다 Claude 가 그린 가로줄 길이를 터미널 
 | 5.10 변경 보기 보강 | 세션 시작 · 기본 브랜치 대비, 자동 새로 고침, 목록의 바뀐 파일 수 | 완료 |
 | 0.6.0 | 5.6 · 5.7 묶어 배포 | 완료 |
 | 0.7.0 | 5.8 · 5.9 묶어 배포 | 완료 |
+| 0.8.0 | 화면 정리(VS Code 처럼) · 5.10 묶어 배포 | 완료 |
 | 5.9 agy | Antigravity CLI 세션, 대화 묶기 · 이어 가기 | 완료 |
 | 5 확장 | Gemini · agy 상태 표시 | |
 

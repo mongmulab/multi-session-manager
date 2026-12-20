@@ -6,7 +6,7 @@ Run several Claude Code, Codex, Gemini CLI or Antigravity CLI (agy) sessions and
 This app gathers them into one window with a session list. Each session has a name and a folder,
 and it continues **the same conversation** after you close and reopen the app.
 
-![Four sessions in a 2 x 2 layout; one is asking for permission and shows "Needs approval" in the list](docs/images/main_status.png)
+![Four sessions in a 2 x 2 layout, with the two-line session list on the left and tab-style pane headers with restart and stop buttons](docs/images/main_status.png)
 
 > Windows 10 1809 or later only.
 
