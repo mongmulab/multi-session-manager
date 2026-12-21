@@ -159,8 +159,15 @@ public sealed class AgyPluginTests : TempDirTest
         start.Environment.Remove(AgyPlugin.HookUrlVariable);
         if (insideApp) start.Environment[AgyPlugin.HookUrlVariable] = server.UrlFor("s1");
         using var process = Process.Start(start)!;
-        await process.StandardInput.WriteAsync($$"""{"conversationId":"{{conversation}}","hookEventName":"SessionStart","cwd":"D:\\사업\\폴더"}""");
-        process.StandardInput.Close();
+        try
+        {
+            await process.StandardInput.WriteAsync($$"""{"conversationId":"{{conversation}}","hookEventName":"SessionStart","cwd":"D:\\사업\\폴더"}""");
+            process.StandardInput.Close();
+        }
+        catch (IOException) when (!insideApp)
+        {
+            // 앱 밖이면 명령이 입력을 읽지 않고 {} 만 찍고 끝나, 쓰는 사이 파이프가 닫힐 수 있다.
+        }
         var stdout = await process.StandardOutput.ReadToEndAsync();
         Assert.True(process.WaitForExit(15000));
 
