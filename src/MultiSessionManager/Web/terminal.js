@@ -110,6 +110,13 @@
         post({ t: 'command', name: 'palette' });
         return false;
       }
+      // xterm 은 Shift+Enter 도 Enter 와 같은 \r 로 보내 CLI 가 바로 제출해 버린다.
+      // VS Code 터미널에서 Claude Code 가 쓰는 것과 같이 ESC + Enter 를 보낸다. Claude · Codex · agy 모두 줄 바꿈으로 읽는다.
+      // 한글 조합 중(isComposing)에는 IME 에 맡긴다.
+      if (e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing) {
+        if (e.type === 'keydown') post({ t: 'in', id, data: '\x1b\r' });
+        return false;
+      }
       if (e.type === 'keydown' && e.ctrlKey && !e.shiftKey && e.key === 'c' && term.hasSelection()) {
         navigator.clipboard.writeText(term.getSelection());
         term.clearSelection();
