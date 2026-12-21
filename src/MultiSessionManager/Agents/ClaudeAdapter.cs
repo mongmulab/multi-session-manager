@@ -36,12 +36,18 @@ public sealed class ClaudeAdapter : IAgentAdapter
     internal static readonly string[] HookEvents =
         ["UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "Stop", "StopFailure", "PermissionRequest", "Notification"];
 
-    internal static string HookSettingsJson(string url)
+    internal static string HookSettingsJson(string url, string? statusLineScript = null)
     {
         var hook = new[] { new { type = "http", url, timeout = 3 } };
         var hooks = HookEvents.ToDictionary(e => e, e => (object)(e.StartsWith("PostToolUse") ? new object[] { new { matcher = "*", hooks = hook } } : new object[] { new { hooks = hook } }));
-        return System.Text.Json.JsonSerializer.Serialize(new { hooks });
+        // 사용량 표시를 켰을 때만 상태줄을 바꾼다. 원래 상태줄은 중계 명령이 대신 돌려 화면은 같다.
+        return statusLineScript is null
+            ? System.Text.Json.JsonSerializer.Serialize(new { hooks })
+            : System.Text.Json.JsonSerializer.Serialize(new { hooks, statusLine = global::MultiSessionManager.Usage.StatusLineRelay.Setting(statusLineScript) });
     }
+
+    /// <summary>하단 사용량 표시가 켜져 있는가. 켜져 있으면 Claude 상태줄로 사용 한도를 받는다.</summary>
+    public Func<bool>? UsageEnabled { get; set; }
 
     public ClaudeAdapter(string executable, string? projectsDirectory = null, Func<Dictionary<string, string>>? baseEnvironment = null)
     {
@@ -93,7 +99,17 @@ public sealed class ClaudeAdapter : IAgentAdapter
             // 포트가 실행마다 바뀌므로 띄울 때마다 새로 쓴다.
             Directory.CreateDirectory(HookSettingsDirectory);
             var path = Path.Combine(HookSettingsDirectory, session.Id + ".json");
-            File.WriteAllText(path, HookSettingsJson(Hooks.UrlFor(session.Id)));
+            string? script = null;
+            if (UsageEnabled?.Invoke() == true)
+            {
+                // 사용량 표시: 상태줄을 중계 스크립트로 바꾸고, 원래 상태줄은 그 스크립트가 대신 돌린다.
+                var configDir = Path.GetDirectoryName(_projectsDirectory) ?? "";
+                var original = global::MultiSessionManager.Usage.StatusLineRelay.OriginalCommand(session.WorkingDirectory, configDir);
+                script = Path.Combine(HookSettingsDirectory, session.Id + ".statusline.ps1");
+                // Windows PowerShell 5.1 은 BOM 이 없으면 한글 등 비 ASCII 글자를 시스템 코드 페이지로 읽는다.
+                File.WriteAllText(script, global::MultiSessionManager.Usage.StatusLineRelay.Script(Hooks.StatusUrlFor(session.Id), original), new System.Text.UTF8Encoding(true));
+            }
+            File.WriteAllText(path, HookSettingsJson(Hooks.UrlFor(session.Id), script));
             args.AddRange(["--settings", path]);
         }
         if (Vault?.Invoke(session) is { } vault && VaultExecutable is { } exe)
@@ -107,6 +123,8 @@ public sealed class ClaudeAdapter : IAgentAdapter
     }
 
     public bool CanListConversations => true;
+
+    public bool FollowsReportedConversation => true;
 
     public IReadOnlyList<PastConversation> ListConversations(string workingDirectory) =>
         PastConversations.Claude(_projectsDirectory, workingDirectory);

@@ -33,6 +33,7 @@ public sealed class AgentRouter : IAgentAdapter
     public bool HasConversation(SessionRecord session) => For(session.Agent)?.HasConversation(session) ?? false;
 
     public bool NeedsBinding(SessionRecord session) => For(session.Agent)?.NeedsBinding(session) ?? false;
+    public bool FollowsReported(SessionRecord session) => For(session.Agent)?.FollowsReportedConversation ?? false;
 
     public bool Bind(SessionRecord session, IReadOnlySet<string> claimed) => For(session.Agent)?.Bind(session, claimed) ?? false;
 

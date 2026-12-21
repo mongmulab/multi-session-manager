@@ -54,6 +54,12 @@ public sealed class HookServer : IDisposable
     /// <summary>이 세션의 Hook 이 POST 할 주소.</summary>
     public string UrlFor(string sessionId) => $"http://127.0.0.1:{Port}/hook/{_token}/{Uri.EscapeDataString(sessionId)}";
 
+    /// <summary>Claude 상태줄 입력(사용 한도가 들어 있다)을 받는 주소. 본문은 받은 그대로 <see cref="StatusLineReported"/> 로 넘긴다.</summary>
+    public string StatusUrlFor(string sessionId) => $"http://127.0.0.1:{Port}/status/{_token}/{Uri.EscapeDataString(sessionId)}";
+
+    /// <summary>상태줄 입력을 받았다(세션 ID, JSON 본문). 수신 스레드에서 불린다.</summary>
+    public event Action<string, string>? StatusLineReported;
+
     /// <summary>Hook 이름(과 Notification 종류)을 상태로 옮긴다. 상태와 상관없는 알림이면 null.</summary>
     public static AgentActivity? Map(string? hookEvent, string? notificationType) => hookEvent switch
     {
@@ -98,11 +104,13 @@ public sealed class HookServer : IDisposable
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
                 timeout.CancelAfter(TimeSpan.FromSeconds(10));
                 var stream = client.GetStream();
-                var (status, sessionId, activity, conversation, wantsJson) = await Read(stream, timeout.Token);
+                var (status, sessionId, activity, conversation, wantsJson, statusLine) = await Read(stream, timeout.Token);
                 // agy 는 Hook 명령의 출력을 JSON 으로 읽는다(curl 이 이 본문을 그대로 찍는다). Claude 에는 빈 본문을 준다.
                 var body = wantsJson ? "{}" : "";
                 var reply = Encoding.ASCII.GetBytes($"HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n{body}");
                 await stream.WriteAsync(reply, timeout.Token);
+                if (sessionId is not null && statusLine is not null)
+                    StatusLineReported?.Invoke(sessionId, statusLine);
                 if (sessionId is not null && conversation is not null)
                     ConversationReported?.Invoke(sessionId, conversation);
                 if (sessionId is not null && activity is { } a)
@@ -115,26 +123,26 @@ public sealed class HookServer : IDisposable
         }
     }
 
-    private async Task<(string Status, string? SessionId, AgentActivity? Activity, string? Conversation, bool WantsJson)> Read(NetworkStream stream, CancellationToken ct)
+    private async Task<(string Status, string? SessionId, AgentActivity? Activity, string? Conversation, bool WantsJson, string? StatusLine)> Read(NetworkStream stream, CancellationToken ct)
     {
         var header = await ReadHeader(stream, ct);
-        if (header is null) return ("400 Bad Request", null, null, null, false);
+        if (header is null) return ("400 Bad Request", null, null, null, false, null);
 
         var lines = header.Split("\r\n");
         var request = lines[0].Split(' ');
-        if (request.Length < 2 || request[0] != "POST") return ("405 Method Not Allowed", null, null, null, false);
+        if (request.Length < 2 || request[0] != "POST") return ("405 Method Not Allowed", null, null, null, false, null);
 
-        // /hook/<토큰>/<세션 ID>
+        // /hook/<토큰>/<세션 ID> 또는 /status/<토큰>/<세션 ID>
         var parts = request[1].Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length != 3 || parts[0] != "hook" || !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(parts[1]), Encoding.ASCII.GetBytes(_token)))
-            return ("403 Forbidden", null, null, null, false);
+        if (parts.Length != 3 || (parts[0] != "hook" && parts[0] != "status") || !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(parts[1]), Encoding.ASCII.GetBytes(_token)))
+            return ("403 Forbidden", null, null, null, false, null);
         var sessionId = Uri.UnescapeDataString(parts[2]);
 
         long length = 0;
         foreach (var line in lines.Skip(1))
             if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
                 long.TryParse(line["Content-Length:".Length..].Trim(), out length);
-        if (length <= 0 || length > MaxBodyBytes) return ("413 Payload Too Large", null, null, null, false);
+        if (length <= 0 || length > MaxBodyBytes) return ("413 Payload Too Large", null, null, null, false, null);
 
         var body = new byte[length];
         await stream.ReadExactlyAsync(body, ct);
@@ -142,7 +150,9 @@ public sealed class HookServer : IDisposable
         {
             using var doc = JsonDocument.Parse(body);
             var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object) return ("400 Bad Request", null, null, null, false);
+            if (root.ValueKind != JsonValueKind.Object) return ("400 Bad Request", null, null, null, false, null);
+            if (parts[0] == "status")
+                return ("200 OK", sessionId, null, null, false, Encoding.UTF8.GetString(body));
             // Claude 는 snake_case, agy 는 camelCase 로 보낸다.
             var camel = root.TryGetProperty("hookEventName", out var ce) && ce.ValueKind == JsonValueKind.String;
             var hookEvent = camel ? ce.GetString() : root.TryGetProperty("hook_event_name", out var e) && e.ValueKind == JsonValueKind.String ? e.GetString() : null;
@@ -150,11 +160,14 @@ public sealed class HookServer : IDisposable
             string? conversation = null;
             if (camel && root.TryGetProperty("conversationId", out var c) && c.ValueKind == JsonValueKind.String && Guid.TryParse(c.GetString(), out _))
                 conversation = c.GetString();
-            return ("200 OK", sessionId, Map(hookEvent, kind), conversation, camel);
+            // Claude 는 Hook 마다 지금 대화 ID(session_id)를 보낸다. /resume · /clear 로 바뀐 것을 따라가는 데 쓴다.
+            else if (!camel && root.TryGetProperty("session_id", out var sid) && sid.ValueKind == JsonValueKind.String && Guid.TryParse(sid.GetString(), out _))
+                conversation = sid.GetString();
+            return ("200 OK", sessionId, Map(hookEvent, kind), conversation, camel, null);
         }
         catch (JsonException)
         {
-            return ("400 Bad Request", null, null, null, false);
+            return ("400 Bad Request", null, null, null, false, null);
         }
     }
 

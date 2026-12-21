@@ -46,6 +46,10 @@
         <CheckBox x:Name="AgyPluginBox" Content="{l:T agyPlugin.setting}" Foreground="{StaticResource TextBrush}" />
         <TextBlock x:Name="AgyPluginHint" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="20,2,0,0" />
 
+        <TextBlock Text="{l:T usage.heading}" FontWeight="SemiBold" Margin="0,20,0,6" />
+        <CheckBox x:Name="UsageBox" Content="{l:T usage.setting}" Foreground="{StaticResource TextBrush}" />
+        <TextBlock Text="{l:T usage.hint}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="20,2,0,0" />
+
         <TextBlock Text="{l:T update.heading}" FontWeight="SemiBold" Margin="0,20,0,6" />
         <CheckBox x:Name="UpdateBox" Content="{l:T update.auto}" Foreground="{StaticResource TextBrush}" />
         <TextBlock Text="{l:T update.autoHint}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="20,2,0,0" />

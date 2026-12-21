@@ -24,6 +24,9 @@ public sealed class AppSettings
     /// <summary>agy 에 이 앱의 플러그인(상태 알림 Hook · vault 서버)을 깔아 두는지. agy 전역 폴더에 이 앱 몫의 폴더를 하나 만든다.</summary>
     public bool AgyPlugin { get; set; }
 
+    /// <summary>하단 상태줄에 CLI 별 사용 한도(5시간 · 주간)를 보이는지. 켜면 Claude 세션은 상태줄 중계를 거친다.</summary>
+    public bool ShowUsage { get; set; }
+
     /// <summary>플러그인을 넣을지 한 번 물었는지(agy 세션을 처음 만들 때).</summary>
     public bool AgyPluginAsked { get; set; }
 

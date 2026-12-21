@@ -10,7 +10,7 @@ Claude Code · Codex · Antigravity CLI(agy) 를 여러 개 띄우면 PowerShell
 
 ![세션 넷을 4칸으로 띄운 화면. 왼쪽은 두 줄 세션 목록, 칸마다 탭 모양 머리와 다시 시작 · 멈추기 단추가 있다](docs/images/main_status.png)
 
-> 지금은 0.9.0 입니다. Codex · Antigravity CLI(agy), Claude · Codex · agy 상태 표시(agy 는 플러그인을 켜면), 이전 대화 이어 열기, 파일 끌어다 놓기, 명령 팔레트, Obsidian vault 연결, 프리셋, 작업 트리 세션, 변경 보기까지 들어 있습니다. Gemini CLI 연결은 0.9 부터 뺐습니다. Windows 10 1809 이상, Windows 전용입니다.
+> 지금은 0.9.1 입니다. Codex · Antigravity CLI(agy), Claude · Codex · agy 상태 표시(agy 는 플러그인을 켜면), 이전 대화 이어 열기, 파일 끌어다 놓기, 하단 사용량 표시, 명령 팔레트, Obsidian vault 연결, 프리셋, 작업 트리 세션, 변경 보기까지 들어 있습니다. Gemini CLI 연결은 0.9 부터 뺐습니다. Windows 10 1809 이상, Windows 전용입니다.
 
 ## 할 수 있는 것
 
@@ -69,6 +69,7 @@ Claude Code · Codex · Antigravity CLI(agy) 를 여러 개 띄우면 PowerShell
 - Codex 세션에서 아무것도 묻지 않고 닫으면 기록이 없어 다음에 새 대화로 시작합니다
 - agy 는 PATH 에 없으면 설치 기본 위치(`%LOCALAPPDATA%\agy\bin\agy.exe`)도 찾습니다. agy 1.5.32 로 처음 띄우기 · 묶기 · 이어 가기를 확인했습니다. 처음 여는 폴더는 agy 가 신뢰 여부를 묻습니다
 - **이전 대화 이어 열기**의 목록은 CLI 가 남긴 기록에서 읽습니다. Claude 는 `~/.claude/projects`, Codex 는 `~/.codex/sessions`(제목은 `session_index.jsonl`, `codex exec` 기록은 뺍니다), agy 는 대화 파일에 적힌 작업 폴더로 골라내고 제목은 `agy conversations list` 에서 붙입니다. agy 는 이 답이 오는 데 10초쯤 걸립니다. 이미 목록에 있는 대화는 빼고 보여 줍니다
+- 하단 사용량 표시(설정에서 켬): Claude 는 상태줄로 받습니다. 앱에서 띄운 Claude 세션의 상태줄을 작은 PowerShell 스크립트가 중계하고, 원래 쓰던 상태줄은 Claude 가 고른 셸(Git Bash · PowerShell)로 그대로 돌려 보여 줍니다. 값은 구독 계정에서 세션의 첫 답 뒤에 나옵니다. Codex 는 세션 기록 파일, agy 는 `agy usage` 로 읽습니다
 - 0.9 부터 Gemini CLI 연결은 뺐습니다. Google 쪽 CLI 는 Antigravity CLI(agy) 로 씁니다. 예전 목록의 Gemini 세션은 agy 세션으로 바뀌고, 두 CLI 의 대화 ID 가 서로 통하지 않아 다음에 띄우면 새 대화로 시작합니다
 
 ### agy 플러그인
@@ -133,6 +134,7 @@ dotnet publish src/MultiSessionManager -p:PublishProfile=win-x64   # → publish
 | 붙여넣기 | `Ctrl+V` · `Ctrl+Shift+V` · 고른 글자가 없을 때 오른쪽 클릭 |
 | 줄 바꿈 | `Shift+Enter` (Claude · Codex · agy 모두 제출하지 않고 줄만 바꿉니다) |
 | 파일 경로 넣기 | 탐색기에서 파일을 터미널 칸으로 끌어다 놓습니다. 빈칸이 있는 경로는 큰따옴표로 감쌉니다 |
+| 사용량 보기 | 설정 → **사용량** 을 켜면 하단에 CLI 별 사용 한도(5시간 · 주간)가 나옵니다. 마우스를 올리면 다시 차는 시각이 보입니다 |
 | 대화 이어 가기 | 멈춘 세션을 고르고 **[다시 시작]** |
 | 예전 대화 가져오기 | **[+ 새 세션]** → **이전 대화 이어 열기** → CLI · 폴더를 고르면 그 폴더에서 했던 대화가 새 것부터 나옵니다. 앱 밖에서 시작한 대화도 됩니다(Claude Code · Codex · agy) |
 | 화면 나누기 | **[1칸] [2칸] [4칸]** 또는 `Ctrl+Alt+1` · `2` · `4`. 터미널을 쓰는 중에도 됩니다 |
@@ -251,6 +253,7 @@ E2E 는 칸을 바꿀 때마다 Claude 가 그린 가로줄 길이를 터미널 
 | 0.7.0 | 5.8 · 5.9 묶어 배포 | 완료 |
 | 0.8.0 | 화면 정리(VS Code 처럼) · 5.10 묶어 배포 | 완료 |
 | 0.9.0 | 5.11 · Shift+Enter 줄 바꿈 · 파일 끌어다 놓기 · 복사 보강 묶어 배포 | 완료 |
+| 0.9.1 | 하단 사용량 표시(설정에서 켬) · Claude 대화 ID 따라가기 | 완료 |
 | 5.9 agy | Antigravity CLI 세션, 대화 묶기 · 이어 가기 | 완료 |
 | 5.11 agy 보강 | Gemini CLI 를 빼고 agy 로 대신, agy 플러그인(상태 표시 · vault · 대화 묶기), 이전 대화 이어 열기 | 완료 |
 
