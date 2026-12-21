@@ -229,12 +229,4 @@ public sealed class PastConversationsTests : TempDirTest
         Assert.False(ResumeDialog.Matches("주문 API 시험", "abc", "api 배포"));
         Assert.True(ResumeDialog.Matches("아무거나", "abc", "  "));
     }
-
-    [Fact]
-    public void Gemini_does_not_offer_past_conversations()
-    {
-        var router = new AgentRouter([new GeminiAdapter(@"C:\tools\gemini.exe")]);
-        Assert.Empty(router.ResumableKinds);
-        Assert.Empty(router.ListConversations("gemini", Work));
-    }
 }

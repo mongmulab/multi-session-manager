@@ -29,9 +29,9 @@ Requires Windows 10 1809+ and the .NET 9 SDK. Some tests start a real ConPTY, so
 ## 새 CLI 붙이기 / Adding a CLI
 
 `src/MultiSessionManager/Agents/IAgentAdapter.cs` 를 구현하고 `AgentRouter.FromSettings` 와 `CliProbe.All` 에 넣습니다.
-대화 ID 를 미리 넘길 수 있는 CLI 는 `GeminiAdapter.cs`, 띄운 뒤에야 알 수 있는 CLI 는 `CodexAdapter.cs`(`NeedsBinding` · `Bind`)를 참고하세요.
+대화 ID 를 미리 넘길 수 있는 CLI 는 `ClaudeAdapter.cs`, 띄운 뒤에야 알 수 있는 CLI 는 `CodexAdapter.cs`(`NeedsBinding` · `Bind`)를 참고하세요.
 Implement `IAgentAdapter` and register it in `AgentRouter.FromSettings` and `CliProbe.All`.
-See `GeminiAdapter.cs` for a CLI that accepts a conversation ID up front, and `CodexAdapter.cs` (`NeedsBinding`, `Bind`) for one whose ID is only known after launch.
+See `ClaudeAdapter.cs` for a CLI that accepts a conversation ID up front, and `CodexAdapter.cs` (`NeedsBinding`, `Bind`) for one whose ID is only known after launch.
 
 어댑터가 정해야 하는 것 / An adapter decides:
 

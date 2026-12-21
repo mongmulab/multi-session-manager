@@ -21,6 +21,12 @@ public sealed record VaultOptions(
     public const string DefaultInbox = "AI-Inbox";
     public const string Flag = "--vault-mcp";
 
+    /// <summary>값을 인자 대신 환경 변수에서 읽는 서버(agy 플러그인용). 변수가 없으면 도구를 내놓지 않는다.</summary>
+    public const string EnvFlag = "--vault-mcp-env";
+
+    /// <summary>agy 로 넘기는 vault 값. <see cref="ToArguments"/> 를 JSON 배열로 담는다.</summary>
+    public const string EnvVariable = "MSM_VAULT_ARGS";
+
     public static string DataDirectory =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MultiSessionManager");
 
@@ -54,6 +60,22 @@ public sealed record VaultOptions(
         if (AuditFile is not null) args.AddRange(["--audit", AuditFile]);
         if (BackupDirectory is not null) args.AddRange(["--backups", BackupDirectory]);
         return args;
+    }
+
+    public string ToEnvironment() => System.Text.Json.JsonSerializer.Serialize(ToArguments());
+
+    /// <summary><see cref="EnvVariable"/> 값을 읽는다. 없거나 틀리면 null.</summary>
+    public static VaultOptions? FromEnvironment(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        try
+        {
+            return System.Text.Json.JsonSerializer.Deserialize<string[]>(value) is { } args ? Parse(args) : null;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>시작 인자를 읽는다. vault 가 없거나 모드가 끔이면 null.</summary>

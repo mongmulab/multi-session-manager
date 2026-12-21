@@ -139,7 +139,7 @@ public sealed class UiPreviewTests
         {
             new("claude", "Claude Code", @"C:\Users\me\.local\bin\claude.exe", "2.1.0 (Claude Code)", true, "https://github.com/anthropics/claude-code"),
             new("codex", "Codex CLI", @"C:\Users\me\AppData\Roaming\npm\codex.cmd", "codex-cli 0.40.0", false, "https://github.com/openai/codex"),
-            new("gemini", "Gemini CLI", null, null, false, "https://github.com/google-gemini/gemini-cli"),
+            new("agy", "Antigravity CLI (agy)", null, null, false, "https://antigravity.google/docs/cli/install"),
         };
         foreach (var lang in new[] { "ko", "en" })
         {

@@ -65,6 +65,13 @@ public partial class MainWindow : Window
                 _hooks = new HookServer();
                 _hooks.Received += (id, activity) => Dispatcher.BeginInvoke(() => OnHook(id, activity));
                 if (claude is not null) claude.Hooks = _hooks;
+                if (router.For("agy") is AgyAdapter agy)
+                {
+                    agy.Hooks = _hooks;
+                    _hooks.ConversationReported += (id, conversation) => Dispatcher.BeginInvoke(() => OnConversationReported(id, conversation));
+                    // 앱을 옮겼을 수 있어 켤 때마다 플러그인의 실행 파일 경로를 새로 쓴다.
+                    if (App.Settings.AgyPlugin) ApplyAgyPlugin(true, quiet: true);
+                }
                 AppLog.Info($"Hook 수신 127.0.0.1:{_hooks.Port}");
             }
             catch (Exception ex)
@@ -92,7 +99,7 @@ public partial class MainWindow : Window
             _bindTimer.Tick += async (_, _) =>
             {
                 await BindRunningAsync();
-                // 바뀐 파일 수: Hook 이 없는 CLI(agy · Gemini)도 따라가도록 떠 있는 세션을 가끔 센다.
+                // 바뀐 파일 수: Hook 이 없는 CLI(agy)도 따라가도록 떠 있는 세션을 가끔 센다.
                 foreach (var s in _manager.Sessions.Where(s => s.IsRunning).ToList())
                     _ = RefreshChangedAsync(s);
             };
@@ -295,6 +302,43 @@ public partial class MainWindow : Window
         {
             AppLog.Error($"대화 묶기 실패 {session.Title}", ex);
         }
+    }
+
+    /// <summary>agy 가 Hook 으로 대화 ID 를 알려 오면 파일을 뒤지지 않고 바로 묶는다.</summary>
+    private void OnConversationReported(string id, string conversation)
+    {
+        if (_manager is null || Find(id) is not { } session) return;
+        _manager.BindReported(session, conversation);
+    }
+
+    /// <summary>agy 플러그인을 깔거나 지운다. 실패하면 설정은 그대로 두고 알린다.</summary>
+    private bool ApplyAgyPlugin(bool on, bool quiet = false)
+    {
+        var plugin = new AgyPlugin();
+        try
+        {
+            if (on) plugin.Install(Vault.VaultLaunch.AppExecutable);
+            else plugin.Uninstall();
+            AppLog.Info($"agy 플러그인 {(on ? "설치" : "제거")} {plugin.Directory}");
+            if (!quiet) SetStatus(Loc.T(on ? "agyPlugin.installed" : "agyPlugin.removed"));
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            AppLog.Error("agy 플러그인을 바꾸지 못했습니다", ex);
+            SetStatus(Loc.F("agyPlugin.failed", ex.Message));
+            return false;
+        }
+    }
+
+    /// <summary>agy 세션을 처음 만들 때 한 번, 상태 표시 · vault 용 플러그인을 넣을지 묻는다.</summary>
+    private void OfferAgyPlugin()
+    {
+        if (App.Settings.AgyPlugin || App.Settings.AgyPluginAsked) return;
+        App.Settings.AgyPluginAsked = true;
+        if (ConfirmDialog.Ask(this, Loc.T("agyPlugin.title"), Loc.T("agyPlugin.ask"), Loc.F("agyPlugin.body", AgyPlugin.DefaultDirectory()), Loc.T("agyPlugin.ok")))
+            App.Settings.AgyPlugin = ApplyAgyPlugin(true);
+        SaveSettings();
     }
 
     private void OnHook(string id, AgentActivity activity)
@@ -808,6 +852,7 @@ public partial class MainWindow : Window
 
     private void AddSession(string folder, string? title, string agent, string? conversationId = null)
     {
+        if (agent == "agy") OfferAgyPlugin();
         var session = _manager!.Create(folder, title, agent, conversationId);
         if (!string.Equals(App.Settings.LastAgent, agent, StringComparison.OrdinalIgnoreCase))
         {
@@ -1239,8 +1284,16 @@ public partial class MainWindow : Window
 
     private void OpenSettings()
     {
+        var hadAgyPlugin = App.Settings.AgyPlugin;
         var dialog = new SettingsDialog(App.Settings, _manager?.StoreFile ?? SessionStore.DefaultPath()) { Owner = this };
         if (dialog.ShowDialog() != true) return;
+        // vault 를 바꿨을 수도 있어 켜져 있으면 다시 쓴다.
+        if (App.Settings.AgyPlugin || hadAgyPlugin)
+        {
+            App.Settings.AgyPluginAsked = true;
+            if (!ApplyAgyPlugin(App.Settings.AgyPlugin, quiet: App.Settings.AgyPlugin == hadAgyPlugin))
+                App.Settings.AgyPlugin = hadAgyPlugin;
+        }
         if (!SaveSettings()) return;
         UpdateVaultStatus();
         if (!dialog.NeedsRestart)

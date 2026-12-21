@@ -9,7 +9,7 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        if (args.Length > 0 && args[0] == Vault.VaultOptions.Flag)
+        if (args.Length > 0 && (args[0] == Vault.VaultOptions.Flag || args[0] == Vault.VaultOptions.EnvFlag))
             return Vault.VaultMcpServer.Main(args);
 
         var app = new App();

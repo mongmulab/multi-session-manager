@@ -1,6 +1,6 @@
 ---
 name: CLI 호환 / CLI compatibility
-about: Claude Code · Codex · Gemini CLI 새 판에서 동작이 달라졌을 때 / A CLI update changed how sessions behave
+about: Claude Code · Codex · Antigravity CLI(agy) 새 판에서 동작이 달라졌을 때 / A CLI update changed how sessions behave
 title: "[cli] "
 labels: cli-compat
 ---

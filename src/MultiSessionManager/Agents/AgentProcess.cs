@@ -16,7 +16,7 @@ internal static class AgentProcess
     ];
 
     // Ctrl+C: 입력 중이면 지우고, 답하는 중이면 멈추고, 빈 입력에서 두 번이면 나간다. 세 번이면 어느 경우든 나간다.
-    // Claude · Codex · Gemini 모두 같은 길로 나간다.
+    // Claude · Codex · agy 모두 같은 길로 나간다.
     internal static readonly IReadOnlyList<string> QuitInput = ["\u0003", "\u0003", "\u0003"];
 
     public static Dictionary<string, string> Environment(Func<Dictionary<string, string>> baseEnvironment)

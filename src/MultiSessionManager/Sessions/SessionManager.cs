@@ -104,6 +104,21 @@ public sealed class SessionManager : IDisposable
 
     public bool NeedsBinding(Session session) => _adapter.NeedsBinding(session.Record);
 
+    /// <summary>
+    /// CLI 가 Hook 으로 알려 온 대화 ID 로 묶는다(agy). 아직 묶지 않은 세션만, 다른 세션이 가진 ID 는 받지 않는다.
+    /// 이미 묶은 세션에 다른 ID 가 오면(agy 안에서 새 대화를 시작한 경우 등) 바꾸지 않는다.
+    /// </summary>
+    public bool BindReported(Session session, string conversationId)
+    {
+        if (!_adapter.NeedsBinding(session.Record) || !Sessions.Contains(session)) return false;
+        if (Sessions.Any(s => s != session && string.Equals(s.Record.AgentSessionId, conversationId, StringComparison.OrdinalIgnoreCase)))
+            return false;
+        session.Record.AgentSessionId = conversationId;
+        AppLog.Info($"대화 묶음(Hook) {session.Title} → {conversationId}");
+        Save();
+        return true;
+    }
+
     /// <summary>창을 닫을 때처럼 기다릴 수 없는 자리에서 쓴다. 묶은 것이 있으면 저장한다.</summary>
     public void BindAllNow()
     {

@@ -4,7 +4,7 @@ using MultiSessionManager.Sessions;
 namespace MultiSessionManager.Agents;
 
 /// <summary>
-/// CLI 마다 다른 시작 인자·재개 방식을 감춘다. Claude Code · Codex · Gemini 가 하나씩 구현하고,
+/// CLI 마다 다른 시작 인자·재개 방식을 감춘다. Claude Code · Codex · agy 가 하나씩 구현하고,
 /// <see cref="AgentRouter"/> 가 세션의 <see cref="SessionRecord.Agent"/> 를 보고 골라 준다.
 /// </summary>
 public interface IAgentAdapter

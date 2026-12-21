@@ -18,11 +18,14 @@ public sealed class AppSettings
     /// <summary>비어 있으면 PATH 에서 codex 를 찾는다.</summary>
     public string? CodexPath { get; set; }
 
-    /// <summary>비어 있으면 PATH 에서 gemini 를 찾는다.</summary>
-    public string? GeminiPath { get; set; }
-
     /// <summary>비어 있으면 PATH, 그다음 %LOCALAPPDATA%\agy\bin 에서 agy 를 찾는다.</summary>
     public string? AgyPath { get; set; }
+
+    /// <summary>agy 에 이 앱의 플러그인(상태 알림 Hook · vault 서버)을 깔아 두는지. agy 전역 폴더에 이 앱 몫의 폴더를 하나 만든다.</summary>
+    public bool AgyPlugin { get; set; }
+
+    /// <summary>플러그인을 넣을지 한 번 물었는지(agy 세션을 처음 만들 때).</summary>
+    public bool AgyPluginAsked { get; set; }
 
     /// <summary>마지막으로 새 세션을 연 CLI. 새 세션 메뉴에서 맨 위에 둔다.</summary>
     public string? LastAgent { get; set; }
@@ -49,7 +52,6 @@ public sealed class AppSettings
     {
         "claude" => ClaudePath,
         "codex" => CodexPath,
-        "gemini" => GeminiPath,
         "agy" => AgyPath,
         _ => null,
     };
@@ -60,7 +62,6 @@ public sealed class AppSettings
         {
             case "claude": ClaudePath = path; break;
             case "codex": CodexPath = path; break;
-            case "gemini": GeminiPath = path; break;
             case "agy": AgyPath = path; break;
             default: throw new ArgumentOutOfRangeException(nameof(kind), kind, null);
         }
@@ -81,13 +82,25 @@ public sealed class AppSettings
         try
         {
             if (!File.Exists(file)) return new AppSettings();
-            return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(file)) ?? new AppSettings();
+            var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(file)) ?? new AppSettings();
+            settings.MigrateGemini();
+            return settings;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
             AppLog.Error($"설정 파일을 읽지 못해 기본값으로 뜹니다 {file}", ex);
             return new AppSettings();
         }
+    }
+
+    /// <summary>
+    /// 0.9 에서 Gemini CLI 연결을 빼고 Antigravity CLI(agy)로 대신했다. 예전 설정의 gemini 는 agy 로 읽는다.
+    /// </summary>
+    internal void MigrateGemini()
+    {
+        if (Sessions.SessionStore.IsRetiredGemini(LastAgent)) LastAgent = "agy";
+        foreach (var preset in Presets.Where(p => Sessions.SessionStore.IsRetiredGemini(p.Agent)))
+            preset.Agent = "agy";
     }
 
     /// <summary>임시 파일에 쓴 뒤 바꿔 끼운다. 쓰다 끊겨도 앞 설정이 남는다.</summary>

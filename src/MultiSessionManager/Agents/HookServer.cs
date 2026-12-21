@@ -39,6 +39,9 @@ public sealed class HookServer : IDisposable
     /// <summary>세션 ID 와 상태. 스레드풀에서 불린다.</summary>
     public event Action<string, AgentActivity>? Received;
 
+    /// <summary>세션 ID 와 CLI 가 알려 온 대화 ID(agy). 스레드풀에서 불린다.</summary>
+    public event Action<string, string>? ConversationReported;
+
     public int Port { get; }
 
     public HookServer()
@@ -55,6 +58,8 @@ public sealed class HookServer : IDisposable
     public static AgentActivity? Map(string? hookEvent, string? notificationType) => hookEvent switch
     {
         "UserPromptSubmit" or "PostToolUse" or "PostToolUseFailure" => AgentActivity.Working,
+        // agy: 모델을 부르기 직전마다 온다(한 턴에 여러 번). 확인 요청을 알리는 Hook 은 agy 에 없다.
+        "PreInvocation" => AgentActivity.Working,
         "Stop" => AgentActivity.Waiting,
         "StopFailure" => AgentActivity.Failed,
         "PermissionRequest" => AgentActivity.NeedsInput,
@@ -93,9 +98,13 @@ public sealed class HookServer : IDisposable
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
                 timeout.CancelAfter(TimeSpan.FromSeconds(10));
                 var stream = client.GetStream();
-                var (status, sessionId, activity) = await Read(stream, timeout.Token);
-                var reply = Encoding.ASCII.GetBytes($"HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                var (status, sessionId, activity, conversation, wantsJson) = await Read(stream, timeout.Token);
+                // agy 는 Hook 명령의 출력을 JSON 으로 읽는다(curl 이 이 본문을 그대로 찍는다). Claude 에는 빈 본문을 준다.
+                var body = wantsJson ? "{}" : "";
+                var reply = Encoding.ASCII.GetBytes($"HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n{body}");
                 await stream.WriteAsync(reply, timeout.Token);
+                if (sessionId is not null && conversation is not null)
+                    ConversationReported?.Invoke(sessionId, conversation);
                 if (sessionId is not null && activity is { } a)
                     Received?.Invoke(sessionId, a);
             }
@@ -106,26 +115,26 @@ public sealed class HookServer : IDisposable
         }
     }
 
-    private async Task<(string Status, string? SessionId, AgentActivity? Activity)> Read(NetworkStream stream, CancellationToken ct)
+    private async Task<(string Status, string? SessionId, AgentActivity? Activity, string? Conversation, bool WantsJson)> Read(NetworkStream stream, CancellationToken ct)
     {
         var header = await ReadHeader(stream, ct);
-        if (header is null) return ("400 Bad Request", null, null);
+        if (header is null) return ("400 Bad Request", null, null, null, false);
 
         var lines = header.Split("\r\n");
         var request = lines[0].Split(' ');
-        if (request.Length < 2 || request[0] != "POST") return ("405 Method Not Allowed", null, null);
+        if (request.Length < 2 || request[0] != "POST") return ("405 Method Not Allowed", null, null, null, false);
 
         // /hook/<토큰>/<세션 ID>
         var parts = request[1].Split('/', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length != 3 || parts[0] != "hook" || !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(parts[1]), Encoding.ASCII.GetBytes(_token)))
-            return ("403 Forbidden", null, null);
+            return ("403 Forbidden", null, null, null, false);
         var sessionId = Uri.UnescapeDataString(parts[2]);
 
         long length = 0;
         foreach (var line in lines.Skip(1))
             if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
                 long.TryParse(line["Content-Length:".Length..].Trim(), out length);
-        if (length <= 0 || length > MaxBodyBytes) return ("413 Payload Too Large", null, null);
+        if (length <= 0 || length > MaxBodyBytes) return ("413 Payload Too Large", null, null, null, false);
 
         var body = new byte[length];
         await stream.ReadExactlyAsync(body, ct);
@@ -133,13 +142,19 @@ public sealed class HookServer : IDisposable
         {
             using var doc = JsonDocument.Parse(body);
             var root = doc.RootElement;
-            var hookEvent = root.TryGetProperty("hook_event_name", out var e) ? e.GetString() : null;
-            var kind = root.TryGetProperty("notification_type", out var n) ? n.GetString() : null;
-            return ("200 OK", sessionId, Map(hookEvent, kind));
+            if (root.ValueKind != JsonValueKind.Object) return ("400 Bad Request", null, null, null, false);
+            // Claude 는 snake_case, agy 는 camelCase 로 보낸다.
+            var camel = root.TryGetProperty("hookEventName", out var ce) && ce.ValueKind == JsonValueKind.String;
+            var hookEvent = camel ? ce.GetString() : root.TryGetProperty("hook_event_name", out var e) && e.ValueKind == JsonValueKind.String ? e.GetString() : null;
+            var kind = root.TryGetProperty("notification_type", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() : null;
+            string? conversation = null;
+            if (camel && root.TryGetProperty("conversationId", out var c) && c.ValueKind == JsonValueKind.String && Guid.TryParse(c.GetString(), out _))
+                conversation = c.GetString();
+            return ("200 OK", sessionId, Map(hookEvent, kind), conversation, camel);
         }
         catch (JsonException)
         {
-            return ("400 Bad Request", null, null);
+            return ("400 Bad Request", null, null, null, false);
         }
     }
 

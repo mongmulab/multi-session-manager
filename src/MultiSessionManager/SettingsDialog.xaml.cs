@@ -31,6 +31,8 @@ public partial class SettingsDialog : Window
         foreach (var cli in CliProbe.All)
             AddPathRow(cli.Kind, cli.Name, settings.PathFor(cli.Kind));
         UpdateBox.IsChecked = settings.CheckForUpdates;
+        AgyPluginBox.IsChecked = settings.AgyPlugin;
+        AgyPluginHint.Text = Loc.F("agyPlugin.hint", Agents.AgyPlugin.DefaultDirectory());
         _presets = settings.Presets.ToList();
         ShowPresets();
         VaultPathBox.Text = settings.VaultPath ?? "";
@@ -184,6 +186,7 @@ public partial class SettingsDialog : Window
         }
         _settings.Presets = _presets;
         _settings.CheckForUpdates = UpdateBox.IsChecked == true;
+        _settings.AgyPlugin = AgyPluginBox.IsChecked == true;
         _settings.VaultPath = vaultPath;
         _settings.VaultMode = Vault.VaultOptions.ModeName(vaultMode);
         _settings.VaultInbox = string.IsNullOrWhiteSpace(VaultInboxBox.Text) ? null : VaultInboxBox.Text.Trim().Trim('/', '\\');

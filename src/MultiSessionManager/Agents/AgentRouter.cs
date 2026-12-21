@@ -51,7 +51,6 @@ public sealed class AgentRouter : IAgentAdapter
     {
         "claude" => "Claude",
         "codex" => "Codex",
-        "gemini" => "Gemini",
         "agy" => "agy",
         _ => kind,
     };
@@ -73,8 +72,11 @@ public sealed class AgentRouter : IAgentAdapter
             codex.Vault = vault;
             list.Add(codex);
         }
-        if (GeminiAdapter.TryCreate(settings.PathFor("gemini")) is { } gemini) list.Add(gemini);
-        if (AgyAdapter.TryCreate(settings.PathFor("agy")) is { } agy) list.Add(agy);
+        if (AgyAdapter.TryCreate(settings.PathFor("agy")) is { } agy)
+        {
+            agy.Vault = vault;
+            list.Add(agy);
+        }
         return (new AgentRouter(list), claude);
     }
 }
