@@ -200,63 +200,6 @@ public sealed class CodexAdapterTests : TempDirTest
     }
 }
 
-public sealed class GeminiAdapterTests : TempDirTest
-{
-    private GeminiAdapter Adapter() => new(@"C:\tools\gemini.cmd", Dir, EmptyEnv);
-
-    private string Chat(string sessionId, string project = "abc123", bool jsonl = false)
-    {
-        var chats = Path.Combine(Dir, project, "chats");
-        Directory.CreateDirectory(chats);
-        var file = Path.Combine(chats, $"session-2026-12-18T10-00-{sessionId[..8]}.{(jsonl ? "jsonl" : "json")}");
-        File.WriteAllText(file, jsonl
-            ? $"{{\"sessionId\":\"{sessionId}\",\"projectHash\":\"{project}\"}}\n"
-            : $"{{\n  \"sessionId\": \"{sessionId}\",\n  \"messages\": []\n}}");
-        return file;
-    }
-
-    [Fact]
-    public void Fresh_session_passes_its_id()
-    {
-        var record = new SessionRecord { Agent = "gemini", WorkingDirectory = @"D:\work\api" };
-        var launch = Adapter().Prepare(record, 80, 24);
-        Assert.False(launch.Resumes);
-        // .cmd 는 cmd.exe 로 감싼다. 마지막 인자에 명령 전체가 들어 있다.
-        Assert.EndsWith("cmd.exe", launch.StartInfo.ApplicationPath, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("--session-id " + record.AgentSessionId, launch.StartInfo.Arguments[^1]);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Existing_chat_resumes(bool jsonl)
-    {
-        var record = new SessionRecord { Agent = "gemini", WorkingDirectory = @"D:\work\api" };
-        Chat(record.AgentSessionId, jsonl: jsonl);
-        Assert.True(Adapter().HasConversation(record));
-        Assert.Equal(["--resume", record.AgentSessionId], GeminiAdapter.BuildArguments(record, resumes: true));
-        Assert.True(Adapter().Prepare(record, 80, 24).Resumes);
-    }
-
-    [Fact]
-    public void Same_short_id_with_another_session_is_not_a_match()
-    {
-        var record = new SessionRecord { Agent = "gemini" };
-        // 앞 8자만 같은 다른 대화
-        var other = record.AgentSessionId[..8] + Guid.NewGuid().ToString()[8..];
-        Chat(other);
-        Assert.False(Adapter().HasConversation(record));
-    }
-
-    [Fact]
-    public void Nothing_on_disk_is_no_conversation()
-    {
-        Assert.False(Adapter().HasConversation(new SessionRecord { Agent = "gemini" }));
-        Assert.Null(GeminiSessionLocator.Find(Path.Combine(Dir, "missing"), Guid.NewGuid().ToString()));
-        Assert.Null(GeminiSessionLocator.Find(Dir, "not-a-guid*"));
-    }
-}
-
 public sealed class AgentRouterTests : TempDirTest
 {
     private AgentRouter Router() => new([
@@ -284,12 +227,12 @@ public sealed class AgentRouterTests : TempDirTest
     [Fact]
     public void Missing_cli_fails_with_its_name_but_queries_stay_safe()
     {
-        var gemini = new SessionRecord { Agent = "gemini" };
-        var ex = Assert.Throws<InvalidOperationException>(() => Router().Prepare(gemini, 80, 24));
-        Assert.Contains("Gemini CLI", ex.Message);
-        Assert.False(Router().HasConversation(gemini));
-        Assert.False(Router().NeedsBinding(gemini));
-        Assert.False(Router().Bind(gemini, new HashSet<string>()));
+        var agy = new SessionRecord { Agent = "agy" };
+        var ex = Assert.Throws<InvalidOperationException>(() => Router().Prepare(agy, 80, 24));
+        Assert.Contains("Antigravity CLI", ex.Message);
+        Assert.False(Router().HasConversation(agy));
+        Assert.False(Router().NeedsBinding(agy));
+        Assert.False(Router().Bind(agy, new HashSet<string>()));
     }
 
     [Fact]
@@ -339,9 +282,10 @@ public sealed class AgentRouterTests : TempDirTest
     {
         var s = new AppSettings();
         s.SetPath("codex", @"C:\x\codex.exe");
-        s.SetPath("gemini", @"C:\x\gemini.cmd");
+        s.SetPath("agy", @"C:\x\agy.exe");
         Assert.Equal(@"C:\x\codex.exe", s.PathFor("codex"));
-        Assert.Equal(@"C:\x\gemini.cmd", s.PathFor("gemini"));
+        Assert.Equal(@"C:\x\agy.exe", s.PathFor("agy"));
+        Assert.Null(s.PathFor("gemini"));
         Assert.Null(s.PathFor("claude"));
         Assert.Null(s.PathFor("other"));
         Assert.Throws<ArgumentOutOfRangeException>(() => s.SetPath("other", "x"));
@@ -352,5 +296,47 @@ public sealed class AgentRouterTests : TempDirTest
         var loaded = AppSettings.Load(file);
         Assert.Equal(@"C:\x\codex.exe", loaded.CodexPath);
         Assert.Equal("codex", loaded.LastAgent);
+    }
+}
+
+public sealed class GeminiRetirementTests : TempDirTest
+{
+    [Fact]
+    public void Saved_gemini_sessions_become_new_agy_sessions()
+    {
+        var file = Path.Combine(Dir, "sessions.json");
+        File.WriteAllText(file, """
+            {"Version":1,"Sessions":[
+              {"Id":"a","Title":"조사","WorkingDirectory":"D:\\work","Agent":"gemini","AgentSessionId":"6f1c2a90-0000-4000-8000-000000000001"},
+              {"Id":"b","Title":"API","WorkingDirectory":"D:\\work","Agent":"codex","AgentSessionId":"0b7e44d1-0000-4000-8000-000000000002"}
+            ]}
+            """);
+        var state = new SessionStore(file).Load();
+        Assert.Equal("agy", state.Sessions[0].Agent);
+        Assert.Equal("", state.Sessions[0].AgentSessionId);
+        Assert.Equal("조사", state.Sessions[0].Title);
+        Assert.Equal("codex", state.Sessions[1].Agent);
+        Assert.Equal("0b7e44d1-0000-4000-8000-000000000002", state.Sessions[1].AgentSessionId);
+    }
+
+    [Fact]
+    public void Old_settings_move_gemini_presets_and_last_agent_to_agy()
+    {
+        var file = Path.Combine(Dir, "settings.json");
+        File.WriteAllText(file, """
+            {"GeminiPath":"C:\\x\\gemini.cmd","LastAgent":"gemini",
+             "Presets":[{"Name":"조사","Folder":"D:\\work","Agent":"gemini"},{"Name":"API","Folder":"D:\\work","Agent":"claude"}]}
+            """);
+        var settings = AppSettings.Load(file);
+        Assert.Equal("agy", settings.LastAgent);
+        Assert.Equal(["agy", "claude"], settings.Presets.Select(p => p.Agent));
+        Assert.Null(settings.PathFor("gemini"));
+    }
+
+    [Fact]
+    public void Gemini_is_no_longer_probed_or_listed()
+    {
+        Assert.DoesNotContain(CliProbe.All, k => k.Kind == "gemini");
+        Assert.Contains(CliProbe.All, k => k.Kind == "agy");
     }
 }

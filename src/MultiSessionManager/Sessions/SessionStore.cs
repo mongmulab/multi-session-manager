@@ -91,6 +91,21 @@ public sealed class SessionStore
         public string? StateFile { get; set; }
     }
 
+    internal static bool IsRetiredGemini(string? agent) => string.Equals(agent, "gemini", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 0.9 에서 Gemini CLI 연결을 빼고 Antigravity CLI(agy)로 대신했다. Gemini 세션은 agy 세션으로 옮긴다.
+    /// 두 CLI 의 대화 ID 는 서로 통하지 않아 비운다(다음에 띄우면 새 대화로 시작하고, 그 대화를 묶는다).
+    /// </summary>
+    internal static void MigrateGemini(AppState state)
+    {
+        foreach (var record in state.Sessions.Where(r => IsRetiredGemini(r.Agent)))
+        {
+            record.Agent = "agy";
+            record.AgentSessionId = "";
+        }
+    }
+
     public AppState Load()
     {
         if (!File.Exists(FilePath))
@@ -98,7 +113,9 @@ public sealed class SessionStore
         try
         {
             var json = File.ReadAllText(FilePath);
-            return JsonSerializer.Deserialize<AppState>(json, Options) ?? new AppState();
+            var state = JsonSerializer.Deserialize<AppState>(json, Options) ?? new AppState();
+            MigrateGemini(state);
+            return state;
         }
         catch (JsonException)
         {

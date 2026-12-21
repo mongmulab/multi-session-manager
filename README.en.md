@@ -2,7 +2,7 @@
 
 [한국어](README.md)
 
-Run several Claude Code, Codex, Gemini CLI or Antigravity CLI (agy) sessions and you quickly end up with five or six terminal windows.
+Run several Claude Code, Codex or Antigravity CLI (agy) sessions and you quickly end up with five or six terminal windows.
 This app gathers them into one window with a session list. Each session has a name and a folder,
 and it continues **the same conversation** after you close and reopen the app.
 
@@ -12,14 +12,14 @@ and it continues **the same conversation** after you close and reopen the app.
 
 ## Features
 
-- Open a **Claude Code, Codex, Gemini CLI or Antigravity CLI (`agy`)** session in any folder. With more than one installed, the New button asks which one, and the list shows it. Each session runs in its own ConPTY terminal
+- Open a **Claude Code, Codex or Antigravity CLI (`agy`)** session in any folder. With more than one installed, the New button asks which one, and the list shows it. Each session runs in its own ConPTY terminal
 - Status in the list and pane headers: **Working** (blue), **Waiting for input** (green), **Needs approval** (orange), **Error** (red), reported through Claude Code hooks rather than by reading the screen
 - A **New** badge marks sessions that finished or started waiting while you were looking elsewhere
 - 1, 2 or 4 panes with draggable dividers; window position, layout and conversations come back on restart
 - Stop, restart and close. Closing never deletes Claude's conversation history
 - No claude process is left behind, however the app exits
 - Korean and English UI. It follows the Windows display language until you change it in Settings
-- On first launch, an **environment check** shows which of Claude Code, Codex, Gemini CLI and agy are installed
+- On first launch, an **environment check** shows which of Claude Code, Codex and agy are installed
 - **Send feedback** from the gear button: it previews exactly what will be sent and opens a GitHub issue page. The app itself sends nothing
 - Save folders you open often with **Save as preset** in the session menu; open them from the New button or the command palette without picking a folder. Remove them in Settings
 - For a session in a git repository, **New session in a worktree** (session menu or palette) creates branch `msm/<name>` in `<repo>-worktrees\<name>` next to the repository and opens it with the same CLI, so several AIs can work on one repository without overwriting each other. Remove it with `git worktree remove` when done; the app never deletes it
@@ -48,7 +48,7 @@ The server is this same executable run with `--vault-mcp`, so there is nothing e
 - Files are copied to `%LOCALAPPDATA%\MultiSessionManager\vault-backups\` before they are overwritten or appended to, and every write is logged to `vault-audit.log`
 - If the vault is a git repository and commits are enabled, two-way mode first commits your own uncommitted changes, then commits the AI's change separately, so you can revert just the AI's edit
 - Turn it off for one session with **Attach the vault to this session** in the session menu. Changes apply to sessions started or restarted afterwards
-- Gemini CLI has no launch argument for adding an MCP server, so it is not attached yet
+- agy has no launch argument for adding an MCP server, so it is attached only when the **agy plugin** is on in Settings (see "agy plugin" below)
 
 ### Differences between CLIs
 
@@ -56,14 +56,30 @@ The server is this same executable run with `--vault-mcp`, so there is nothing e
 |---|---|---|
 | Claude Code | The app picks the conversation ID and resumes with `--resume` | Yes (hooks) |
 | Codex CLI | Codex does not accept an ID up front. After your first prompt the app finds the conversation Codex recorded in `~/.codex/sessions` for the same folder and binds it; later launches use `codex resume <ID>` | Yes. Codex's terminal notifications (OSC 9) report turn end and approval requests; Working starts when you type and press Enter |
-| Gemini CLI | The app passes `--session-id` and resumes with `--resume` | Not yet (shows Running only) |
-| Antigravity CLI (`agy`) | agy takes no ID up front. After the first prompt the app finds the conversation agy created in the same folder after launch (`~/.gemini/antigravity-cli/conversations/<ID>.db`), binds it, and resumes with `agy --conversation <ID>` | Not yet (shows Running only) |
+| Antigravity CLI (`agy`) | agy takes no ID up front. After the first prompt the app finds the conversation agy created in the same folder after launch (`~/.gemini/antigravity-cli/conversations/<ID>.db`), binds it, and resumes with `agy --conversation <ID>`. With the agy plugin on, it binds right away to the conversation ID agy reports through its hook | With the agy plugin on: Working and Waiting. Needs approval is not shown because agy has no hook for permission requests |
 
 - If you start two Codex sessions in the **same folder at almost the same moment**, their conversations may be bound the wrong way round. Once bound, they stay put
 - A Codex session closed before any prompt has no record, so it starts a new conversation next time
 - If agy is not in PATH, the default install location (`%LOCALAPPDATA%\agy\bin\agy.exe`) is checked. Start, bind and resume were tested with agy 1.5.32. agy asks whether to trust a folder the first time
 - **Resume a past conversation** (new session menu) lists the conversations a CLI recorded for a folder, newest first, including ones started outside the app. Claude reads `~/.claude/projects`, Codex reads `~/.codex/sessions` (titles from `session_index.jsonl`, `codex exec` runs left out), and agy filters conversation files by their workspace and takes titles from `agy conversations list`, which takes about 10 seconds. Conversations already in the list are left out
-- Gemini CLI was not installed on the development PC, so it has not been run for real. Its arguments and record location follow the Gemini CLI 0.74.1 source
+- Gemini CLI support was removed in 0.9; use Antigravity CLI (agy) instead. Saved Gemini sessions become agy sessions and start a new conversation next time, since the two CLIs do not share conversation IDs
+
+### agy plugin
+
+agy does not take hooks or MCP servers per session the way Claude does (`--settings` rejects hooks and mcpServers too). Turning on **Settings → Antigravity CLI (agy)** creates one folder of the app's own in agy's global plugin folder. The app also asks once when you create your first agy session.
+
+```
+%USERPROFILE%\.gemini\config\plugins\multi-session-manager\
+  plugin.json       name tag
+  hooks.json        reports SessionStart, PreInvocation, PostToolUse and Stop to the app
+  mcp_config.json   vault server (the app exe with --vault-mcp-env)
+```
+
+- Per-session values (hook address, vault folder and mode) are passed in environment variables when the app starts agy. Outside the app those variables are missing, so the hook only returns `{}` and the vault server offers no tools
+- `PreToolUse` is not hooked: agy reads a reply without a decision as "allow", which could skip your permission prompts
+- Hooks reach the app (127.0.0.1) through the `curl.exe` that ships with Windows
+- Your own `hooks.json` and `mcp_config.json` are not changed. Turning the setting off deletes only the folder above
+- Tested with agy 1.6.1: status (Working → Waiting), binding by conversation ID, vault reads, and running agy outside the app
 
 ## Install and run
 
@@ -78,7 +94,7 @@ Get `MultiSessionManager-<version>-win-x64.zip` from [Releases](https://github.c
 
 | You need | Check |
 |---|---|
-| At least one of Claude Code, Codex, Gemini CLI, agy (in PATH, or set its path in Settings) | `claude --version` / `codex --version` / `gemini --version` / `agy --version` |
+| At least one of Claude Code, Codex, agy (in PATH, or set its path in Settings) | `claude --version` / `codex --version` / `agy --version` |
 | .NET 9 SDK | `dotnet --list-sdks` |
 | WebView2 runtime (built into Windows 11) | |
 

@@ -7,11 +7,13 @@ namespace MultiSessionManager.Vault;
 /// <summary>
 /// 세션을 띄울 때 vault MCP 서버를 CLI 에 붙이는 인자를 만든다. 사용자의 CLI 설정 파일은 고치지 않는다.
 /// Claude Code: 세션별 JSON 을 <c>--mcp-config</c> 로. Codex: <c>-c mcp_servers.vault.*</c> 로.
-/// Gemini CLI 는 시작 인자로 MCP 서버를 더할 방법이 없어 아직 붙이지 않는다.
+/// agy: 시작 인자로 MCP 서버를 더할 수 없어(<c>--settings</c> 도 받지 않는다) 앱의 agy 플러그인에 서버를 두고,
+/// 값은 환경 변수(<see cref="VaultOptions.EnvVariable"/>)로 넘긴다.
 /// </summary>
 public static class VaultLaunch
 {
-    public static bool Supports(string agentKind) => agentKind is "claude" or "codex";
+    /// <summary>agy 는 앱의 agy 플러그인(설정에서 켬)이 깔려 있어야 실제로 붙는다.</summary>
+    public static bool Supports(string agentKind) => agentKind is "claude" or "codex" or "agy";
 
     /// <summary>설정과 세션으로 이번 실행의 vault 값을 정한다. 끔이거나 폴더가 없으면 null.</summary>
     public static VaultOptions? ForSession(AppSettings settings, SessionRecord session)

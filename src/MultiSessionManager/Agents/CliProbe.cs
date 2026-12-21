@@ -11,7 +11,7 @@ public sealed record CliInfo(string Kind, string Name, string? Path, string? Ver
 }
 
 /// <summary>
-/// 첫 실행 안내·피드백에 쓰려고 claude · codex · gemini 가 있는지, 어떤 판인지 본다.
+/// 첫 실행 안내·피드백에 쓰려고 claude · codex · agy 가 있는지, 어떤 판인지 본다.
 /// --version 만 부른다. 세션을 띄우지 않으므로 사용자 설정이나 대화 기록을 건드리지 않는다.
 /// </summary>
 public static class CliProbe
@@ -22,7 +22,6 @@ public static class CliProbe
     [
         new("claude", "Claude Code", true, "https://github.com/anthropics/claude-code"),
         new("codex", "Codex CLI", true, "https://github.com/openai/codex"),
-        new("gemini", "Gemini CLI", true, "https://github.com/google-gemini/gemini-cli"),
         new("agy", "Antigravity CLI (agy)", true, "https://antigravity.google/docs/cli/install"),
     ];
 
