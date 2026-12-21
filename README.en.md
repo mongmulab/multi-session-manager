@@ -117,6 +117,7 @@ A single-file build: `dotnet publish src/MultiSessionManager -p:PublishProfile=w
 | Copy / paste | Select text then `Ctrl+C`, `Ctrl+Shift+C` or right-click (with no selection, `Ctrl+C` goes to Claude). Text selected with the mouse in Claude's fullscreen view is copied too. Paste with `Ctrl+V`, `Ctrl+Shift+V`, or right-click with no selection |
 | New line | `Shift+Enter` (Claude, Codex and agy insert a line break instead of sending) |
 | Insert a file path | Drag files from Explorer onto a terminal pane. Paths with spaces are quoted |
+| Usage | Turn on **Usage** in settings to show each CLI's limits (5-hour and weekly) at the bottom. Hover to see when they reset |
 | Split the screen | **1 / 2 / 4 panes** or `Ctrl+Alt+1` · `2` · `4` |
 | Settings | Gear button → **Settings…** or `Ctrl+,` |
 | Report a problem | Gear button → **Send feedback…** |

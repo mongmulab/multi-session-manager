@@ -23,6 +23,12 @@ public interface IAgentAdapter
     /// <summary>대화 ID 를 띄운 뒤에야 알 수 있는 CLI(Codex)에서, 아직 ID 를 모르는지.</summary>
     bool NeedsBinding(SessionRecord session) => false;
 
+    /// <summary>
+    /// CLI 가 Hook 으로 알려 온 대화 ID 로 이미 묶인 대화도 바꿔 따라가는가.
+    /// Claude 는 세션 안에서 /resume · /clear 를 하면 대화 ID 가 바뀌어, 따라가지 않으면 다음에 엉뚱한(빈) 대화로 연다.
+    /// </summary>
+    bool FollowsReportedConversation => false;
+
     /// <summary>Hook 대신 터미널 알림(OSC 9)으로 턴 끝 · 승인 요청을 알리는지. 그러면 세션이 출력에서 알림을 읽는다.</summary>
     bool ReportsByTerminalNotifications => false;
 

@@ -13,6 +13,9 @@ namespace MultiSessionManager.Agents;
 public sealed class AgyAdapter : IAgentAdapter
 {
     private readonly string _executable;
+
+    /// <summary>찾은 agy 실행 파일. 사용량(<c>agy usage</c>)을 물을 때 쓴다.</summary>
+    public string Executable => _executable;
     private readonly string _conversationsDirectory;
     private readonly Func<Dictionary<string, string>> _baseEnvironment;
 

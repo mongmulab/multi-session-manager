@@ -110,11 +110,18 @@ public sealed class SessionManager : IDisposable
     /// </summary>
     public bool BindReported(Session session, string conversationId)
     {
-        if (!_adapter.NeedsBinding(session.Record) || !Sessions.Contains(session)) return false;
+        if (!Sessions.Contains(session)) return false;
+        if (string.Equals(session.Record.AgentSessionId, conversationId, StringComparison.OrdinalIgnoreCase)) return false;
+        var follows = _adapter is AgentRouter router ? router.FollowsReported(session.Record) : _adapter.FollowsReportedConversation;
+        if (!follows && !_adapter.NeedsBinding(session.Record)) return false;
+        // 다른 세션이 이미 그 대화를 들고 있으면 둘이 한 대화를 이어 쓰게 되니 바꾸지 않는다.
         if (Sessions.Any(s => s != session && string.Equals(s.Record.AgentSessionId, conversationId, StringComparison.OrdinalIgnoreCase)))
             return false;
+        var before = session.Record.AgentSessionId;
         session.Record.AgentSessionId = conversationId;
-        AppLog.Info($"대화 묶음(Hook) {session.Title} → {conversationId}");
+        AppLog.Info(string.IsNullOrEmpty(before)
+            ? $"대화 묶음(Hook) {session.Title} → {conversationId}"
+            : $"대화 바뀜(Hook) {session.Title} {before} → {conversationId}");
         Save();
         return true;
     }

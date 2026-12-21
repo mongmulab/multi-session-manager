@@ -24,6 +24,12 @@ public partial class MainWindow : Window
     private readonly string? _startupError;
     private readonly AgentRouter _router;
     private readonly System.Windows.Threading.DispatcherTimer? _bindTimer;
+
+    // 하단 사용량 표시(설정에서 켠다). 값은 계정 단위라 CLI 마다 하나씩 든다.
+    private readonly Usage.UsageMonitor _usage = new();
+    private System.Windows.Threading.DispatcherTimer? _usageTimer;
+    private DateTime _agyUsageAskedAt = DateTime.MinValue;
+    private bool _usagePolling;
     private bool _binding;
 
     // 목록 파일을 어디서 찾았는지. 상태줄 단추의 안내와 "바꾸기" 가능 여부를 정한다.
@@ -64,11 +70,17 @@ public partial class MainWindow : Window
             {
                 _hooks = new HookServer();
                 _hooks.Received += (id, activity) => Dispatcher.BeginInvoke(() => OnHook(id, activity));
-                if (claude is not null) claude.Hooks = _hooks;
+                if (claude is not null)
+                {
+                    claude.Hooks = _hooks;
+                    claude.UsageEnabled = () => App.Settings.ShowUsage;
+                }
+                _hooks.StatusLineReported += (_, json) => _usage.ReportClaude(json);
+                // 대화 ID 알림: agy 는 처음 묶을 때, Claude 는 /resume · /clear 로 바뀔 때 쓴다.
+                _hooks.ConversationReported += (id, conversation) => Dispatcher.BeginInvoke(() => OnConversationReported(id, conversation));
                 if (router.For("agy") is AgyAdapter agy)
                 {
                     agy.Hooks = _hooks;
-                    _hooks.ConversationReported += (id, conversation) => Dispatcher.BeginInvoke(() => OnConversationReported(id, conversation));
                     // 앱을 옮겼을 수 있어 켤 때마다 플러그인의 실행 파일 경로를 새로 쓴다.
                     if (App.Settings.AgyPlugin) ApplyAgyPlugin(true, quiet: true);
                 }
@@ -105,6 +117,9 @@ public partial class MainWindow : Window
             };
             _bindTimer.Start();
         }
+
+        _usage.Changed += () => Dispatcher.BeginInvoke(UpdateUsage);
+        ApplyUsageSetting();
 
         SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
@@ -304,7 +319,7 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>agy 가 Hook 으로 대화 ID 를 알려 오면 파일을 뒤지지 않고 바로 묶는다.</summary>
+    /// <summary>Hook 으로 대화 ID 가 오면 묶는다(agy 처음 묶기 · Claude 의 /resume · /clear 따라가기).</summary>
     private void OnConversationReported(string id, string conversation)
     {
         if (_manager is null || Find(id) is not { } session) return;
@@ -1296,6 +1311,7 @@ public partial class MainWindow : Window
         }
         if (!SaveSettings()) return;
         UpdateVaultStatus();
+        ApplyUsageSetting();
         if (!dialog.NeedsRestart)
         {
             SetStatus(Loc.T("settings.savedNow"));
@@ -1338,6 +1354,73 @@ public partial class MainWindow : Window
     }
 
     // 상태줄 오른쪽: 상태별 세션 수(있는 것만). 목록을 다 훑지 않아도 몇 개가 나를 기다리는지 보인다.
+    private void ApplyUsageSetting()
+    {
+        if (!App.Settings.ShowUsage)
+        {
+            _usageTimer?.Stop();
+            UsageText.Visibility = Visibility.Collapsed;
+            return;
+        }
+        if (_usageTimer is null)
+        {
+            _usageTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
+            _usageTimer.Tick += async (_, _) => await PollUsageAsync();
+        }
+        _usageTimer.Start();
+        UpdateUsage();
+        _ = PollUsageAsync();
+    }
+
+    // Codex 는 기록 파일을 1분마다, agy 는 묻는 데 10초쯤 걸려 5분마다 읽는다. Claude 는 상태줄이 알아서 보내 온다.
+    private async Task PollUsageAsync()
+    {
+        if (_usagePolling || !App.Settings.ShowUsage || _router is null) return;
+        _usagePolling = true;
+        try
+        {
+            if (_router.For("codex") is not null)
+            {
+                var dir = CodexAdapter.DefaultSessionsDirectory();
+                if (await Task.Run(() => Usage.UsageMonitor.ReadCodex(dir, DateTimeOffset.Now)) is { } codex) _usage.Set(codex);
+            }
+            if (_router.For("agy") is AgyAdapter agy && DateTime.Now - _agyUsageAskedAt > TimeSpan.FromMinutes(5))
+            {
+                _agyUsageAskedAt = DateTime.Now;
+                if (await Usage.UsageMonitor.ReadAgyAsync(agy.Executable, TimeSpan.FromSeconds(40)) is { } a) _usage.Set(a);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("사용량을 읽지 못했습니다", ex);
+        }
+        finally
+        {
+            _usagePolling = false;
+        }
+    }
+
+    private void UpdateUsage()
+    {
+        if (!App.Settings.ShowUsage)
+        {
+            UsageText.Visibility = Visibility.Collapsed;
+            return;
+        }
+        var now = DateTimeOffset.Now;
+        var shown = new List<string>();
+        var details = new List<string> { Loc.T("usage.tip") };
+        foreach (var (agent, name) in new[] { ("claude", "Claude"), ("codex", "Codex"), ("agy", "agy") })
+        {
+            if (_usage.For(agent) is not { } snapshot) continue;
+            shown.Add(Usage.UsageReport.Format(name, snapshot));
+            details.Add(Usage.UsageReport.Describe(name, snapshot, now));
+        }
+        UsageText.Text = shown.Count == 0 ? Loc.T("usage.none") : string.Join("   ", shown);
+        UsageText.ToolTip = string.Join("\n", details);
+        UsageText.Visibility = Visibility.Visible;
+    }
+
     private void UpdateSummary()
     {
         var sessions = _manager?.Sessions ?? [];
