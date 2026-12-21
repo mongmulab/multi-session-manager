@@ -7,7 +7,7 @@ using MultiSessionManager.Localization;
 namespace MultiSessionManager;
 
 /// <summary>
-/// 첫 실행 안내 겸 환경 점검. claude · codex · gemini 가 있는지와 버전을 보여 주고,
+/// 첫 실행 안내 겸 환경 점검. claude · codex · agy 가 있는지와 버전을 보여 주고,
 /// 없으면 설치 안내로 보낸다. 점검은 창을 띄운 뒤 뒤에서 한다(--version 이 몇 초 걸리는 CLI 가 있다).
 /// </summary>
 public partial class EnvironmentDialog : Window

@@ -287,7 +287,8 @@ public sealed class VaultLaunchTests : TempDirTest
         Assert.Equal(claude.Id, o.SessionId);
 
         Assert.NotNull(VaultLaunch.ForSession(settings, new SessionRecord { Agent = "codex" }));
-        Assert.Null(VaultLaunch.ForSession(settings, new SessionRecord { Agent = "gemini" }));
+        Assert.NotNull(VaultLaunch.ForSession(settings, new SessionRecord { Agent = "agy" }));
+        Assert.Null(VaultLaunch.ForSession(settings, new SessionRecord { Agent = "other" }));
         Assert.Null(VaultLaunch.ForSession(settings, new SessionRecord { Agent = "claude", VaultDisabled = true }));
         Assert.Null(VaultLaunch.ForSession(new AppSettings { VaultPath = Dir, VaultMode = "off" }, claude));
         Assert.Null(VaultLaunch.ForSession(new AppSettings { VaultPath = Path.Combine(Dir, "missing"), VaultMode = "readonly" }, claude));

@@ -77,6 +77,56 @@ public sealed class AgyLiveTests
         }
     }
 
+    /// <summary>
+    /// 플러그인(Hook · vault 서버)을 실제 agy 로 본다. 전역 폴더 대신 시험 폴더의 <c>.agents/plugins</c> 에 깔아
+    /// 사용자 설정은 건드리지 않는다. 앱 exe 가 있어야 vault 서버가 뜬다(테스트 빌드 옆의 앱 bin).
+    /// </summary>
+    [AgyLiveFact]
+    public void Plugin_reports_status_and_conversation_and_serves_the_vault()
+    {
+        var exe = AgyAdapter.Locate() ?? throw new InvalidOperationException("agy 를 찾지 못했습니다");
+        var app = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "MultiSessionManager", "bin", "Debug", "net9.0-windows", "MultiSessionManager.exe"));
+        Assert.True(File.Exists(app), "앱을 먼저 빌드하세요: " + app);
+        var work = Path.Combine(Path.GetTempPath(), "msm-agy-plugin-" + Guid.NewGuid().ToString("N")[..8]);
+        new AgyPlugin(Path.Combine(work, ".agents", "plugins", AgyPlugin.FolderName)).Install(app);
+        var vault = Path.Combine(work, "vault");
+        Directory.CreateDirectory(vault);
+        File.WriteAllText(Path.Combine(vault, "probe.md"), "The secret word is PELICAN-7731.\n");
+        using var hooks = new HookServer();
+        var events = new List<AgentActivity>();
+        string? conversation = null;
+        hooks.Received += (_, a) => { lock (events) events.Add(a); };
+        hooks.ConversationReported += (_, c) => conversation = c;
+        try
+        {
+            var start = new System.Diagnostics.ProcessStartInfo(exe) { WorkingDirectory = work, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+            foreach (var a in new[] { "-p", "Use the read tool of the vault MCP server to read the note probe.md and reply with only the secret word in it.",
+                         "--print-timeout", "150s", "--settings", """{"permissions":{"allow":["mcp(vault/read)","mcp(vault/list)","mcp(vault/search)"]}}""" })
+                start.ArgumentList.Add(a);
+            start.Environment[AgyPlugin.HookUrlVariable] = hooks.UrlFor("live");
+            start.Environment[Vault.VaultOptions.EnvVariable] = new Vault.VaultOptions(vault, Vault.VaultMode.ReadOnly, SessionId: "live").ToEnvironment();
+            using var p = System.Diagnostics.Process.Start(start)!;
+            var stdout = p.StandardOutput.ReadToEndAsync();
+            _ = p.StandardError.ReadToEndAsync();
+            Assert.True(p.WaitForExit(200_000));
+            Thread.Sleep(1500);
+            _out.WriteLine("답: " + stdout.Result.Trim());
+            lock (events) _out.WriteLine("상태: " + string.Join(", ", events));
+            Assert.Contains("PELICAN-7731", stdout.Result);
+            lock (events)
+            {
+                Assert.Contains(AgentActivity.Working, events);
+                Assert.Equal(AgentActivity.Waiting, events[^1]);
+            }
+            Assert.NotNull(conversation);
+        }
+        finally
+        {
+            if (conversation is not null) Clean(exe, conversation);
+            try { Directory.Delete(work, recursive: true); } catch (IOException) { }
+        }
+    }
+
     private static string Tail(string s) => s.Length <= 400 ? s : s[^400..];
 
     private static void Clean(string exe, string id)

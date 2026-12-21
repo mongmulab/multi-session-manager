@@ -23,7 +23,7 @@ What did you do, what did you expect, and what happened instead?
 - 앱 / App:
 - Windows:
 - Claude Code (`claude --version`):
-- Codex / Gemini CLI (있다면 / if any):
+- Codex / Antigravity CLI(agy) (있다면 / if any):
 
 ### 실행 기록 / Log
 

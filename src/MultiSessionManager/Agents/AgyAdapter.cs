@@ -5,7 +5,7 @@ using MultiSessionManager.Sessions;
 namespace MultiSessionManager.Agents;
 
 /// <summary>
-/// Antigravity CLI(<c>agy</c>) 어댑터. Gemini CLI(<c>gemini</c>)와 다른 프로그램이다.
+/// Antigravity CLI(<c>agy</c>) 어댑터. 0.9 부터 Gemini CLI 연결을 대신한다.
 /// agy 는 새 대화의 ID 를 미리 받지 않는다. Codex 처럼 그냥 띄운 뒤, agy 가 남긴 대화 파일
 /// (<c>~/.gemini/antigravity-cli/conversations/&lt;ID&gt;.db</c>)에서 띄운 뒤에 생기고 같은 폴더에서 시작한 것을 찾아 묶는다.
 /// 묶은 뒤에는 <c>agy --conversation &lt;ID&gt;</c> 로 이어 간다.
@@ -17,6 +17,15 @@ public sealed class AgyAdapter : IAgentAdapter
     private readonly Func<Dictionary<string, string>> _baseEnvironment;
 
     public string Kind => "agy";
+
+    /// <summary>
+    /// 상태 알림을 받을 곳. 있으면 띄울 때 Hook 주소를 환경 변수로 넘긴다.
+    /// 알림은 <see cref="AgyPlugin"/> 이 깔려 있어야 온다(앱 설정에서 켠다).
+    /// </summary>
+    public HookServer? Hooks { get; set; }
+
+    /// <summary>세션마다 vault 를 붙일지 정한다. 값은 환경 변수로 넘기고, 플러그인의 vault 서버가 읽는다.</summary>
+    public Func<SessionRecord, Vault.VaultOptions?>? Vault { get; set; }
 
     public AgyAdapter(string executable, string? conversationsDirectory = null, Func<Dictionary<string, string>>? baseEnvironment = null)
     {
@@ -76,6 +85,8 @@ public sealed class AgyAdapter : IAgentAdapter
         if (!resumes && !NeedsBinding(session))
             session.AgentSessionId = "";
         var env = AgentProcess.Environment(_baseEnvironment);
+        if (Hooks is not null) env[AgyPlugin.HookUrlVariable] = Hooks.UrlFor(session.Id);
+        if (Vault?.Invoke(session) is { } vault) env[global::MultiSessionManager.Vault.VaultOptions.EnvVariable] = vault.ToEnvironment();
         return new AgentLaunch(AgentProcess.StartInfo(_executable, BuildArguments(session, resumes), session.WorkingDirectory, env, columns, rows), resumes);
     }
 }

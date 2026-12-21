@@ -175,10 +175,56 @@ public sealed class VaultMcpServer
         ["isError"] = isError,
     };
 
+    /// <summary>vault 없이 뜬 서버. initialize 에는 답하고 도구는 내놓지 않는다.</summary>
+    internal static void RunIdle(TextReader input, TextWriter output)
+    {
+        while (input.ReadLine() is { } line)
+        {
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            JsonNode? id = null;
+            JsonNode result;
+            try
+            {
+                var request = JsonNode.Parse(line) as JsonObject;
+                id = request?["id"]?.DeepClone();
+                if (id is null) continue;
+                result = request!["method"]?.GetValue<string>() switch
+                {
+                    "initialize" => new JsonObject
+                    {
+                        ["protocolVersion"] = request["params"]?["protocolVersion"]?.GetValue<string>() is { } v && KnownProtocols.Contains(v) ? v : KnownProtocols[0],
+                        ["capabilities"] = new JsonObject { ["tools"] = new JsonObject { ["listChanged"] = false } },
+                        ["serverInfo"] = new JsonObject { ["name"] = "msm-vault", ["version"] = "0" },
+                    },
+                    "tools/list" => new JsonObject { ["tools"] = new JsonArray() },
+                    _ => new JsonObject(),
+                };
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
+            {
+                continue;
+            }
+            output.Write(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id, ["result"] = result }.ToJsonString());
+            output.Write('\n');
+            output.Flush();
+        }
+    }
+
     /// <summary><c>MultiSessionManager.exe --vault-mcp …</c> 로 띄웠을 때. 표준 입출력은 CLI 가 연결해 둔 파이프다.</summary>
     public static int Main(IReadOnlyList<string> args)
     {
-        var options = VaultOptions.Parse(args);
+        var fromEnv = args.Count > 0 && args[0] == VaultOptions.EnvFlag;
+        var options = fromEnv ? VaultOptions.FromEnvironment(Environment.GetEnvironmentVariable(VaultOptions.EnvVariable)) : VaultOptions.Parse(args);
+        var utf8 = new UTF8Encoding(false);
+        if (options is null && fromEnv)
+        {
+            // 앱 밖에서 띄운 agy 이거나 이 세션에 vault 를 끈 경우. 오류로 끝내면 agy 가 대화마다 서버 실패를 알리니,
+            // 도구 없는 서버로 조용히 답한다.
+            using var idleIn = new StreamReader(Console.OpenStandardInput(), utf8);
+            using var idleOut = new StreamWriter(Console.OpenStandardOutput(), utf8) { AutoFlush = false, NewLine = "\n" };
+            RunIdle(idleIn, idleOut);
+            return 0;
+        }
         if (options is null)
         {
             Console.Error.WriteLine("usage: MultiSessionManager.exe --vault-mcp --vault <folder> --mode readonly|inbox|readwrite [--inbox <folder>] [--no-snapshot]");
@@ -194,7 +240,6 @@ public sealed class VaultMcpServer
             Console.Error.WriteLine(ex.Message);
             return 1;
         }
-        var utf8 = new UTF8Encoding(false);
         using var input = new StreamReader(Console.OpenStandardInput(), utf8);
         using var output = new StreamWriter(Console.OpenStandardOutput(), utf8) { AutoFlush = false, NewLine = "\n" };
         new VaultMcpServer(store).Run(input, output);

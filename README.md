@@ -2,7 +2,7 @@
 
 [English](README.en.md)
 
-Claude Code · Codex · Gemini CLI · Antigravity CLI(agy) 를 여러 개 띄우면 PowerShell 창이 금방 대여섯 개가 됩니다.
+Claude Code · Codex · Antigravity CLI(agy) 를 여러 개 띄우면 PowerShell 창이 금방 대여섯 개가 됩니다.
 어느 창이 어느 폴더였는지, 어제 하던 대화가 어느 것이었는지 찾다 보면 작업보다 창 정리에 시간이 더 갑니다.
 
 이 프로그램은 그 창들을 한 화면의 세션 목록으로 모읍니다.
@@ -10,11 +10,11 @@ Claude Code · Codex · Gemini CLI · Antigravity CLI(agy) 를 여러 개 띄우
 
 ![세션 넷을 4칸으로 띄운 화면. 왼쪽은 두 줄 세션 목록, 칸마다 탭 모양 머리와 다시 시작 · 멈추기 단추가 있다](docs/images/main_status.png)
 
-> 지금은 0.8.0 입니다. Codex · Gemini CLI · Antigravity CLI(agy), Codex 상태 표시, 명령 팔레트, Obsidian vault 연결, 프리셋, 작업 트리 세션, 변경 보기(세션 시작 대비 · 자동 새로 고침)까지 들어 있습니다. 화면은 VS Code 처럼 촘촘하게 다시 짰습니다. Windows 10 1809 이상, Windows 전용입니다.
+> 지금은 0.8.0 입니다. Codex · Antigravity CLI(agy), Codex 상태 표시, 명령 팔레트, Obsidian vault 연결, 프리셋, 작업 트리 세션, 변경 보기(세션 시작 대비 · 자동 새로 고침)까지 들어 있습니다. 화면은 VS Code 처럼 촘촘하게 다시 짰습니다. Windows 10 1809 이상, Windows 전용입니다.
 
 ## 할 수 있는 것
 
-- 폴더를 골라 **Claude Code · Codex · Gemini CLI · Antigravity CLI(`agy`)** 세션을 엽니다. 이 PC 에 둘 이상 있으면 새 세션 단추가 어느 CLI 로 열지 묻고, 목록에 CLI 이름이 붙습니다
+- 폴더를 골라 **Claude Code · Codex · Antigravity CLI(`agy`)** 세션을 엽니다. 이 PC 에 둘 이상 있으면 새 세션 단추가 어느 CLI 로 열지 묻고, 목록에 CLI 이름이 붙습니다
 - 세션 이름은 폴더 이름으로 시작하고 언제든 바꿀 수 있습니다
 - 세션마다 독립된 터미널(ConPTY)이 붙어 입출력이 섞이지 않습니다
 - 목록과 칸 머리에 세션 상태가 뜹니다. **작업 중**(파랑) · **입력 대기**(초록) · **확인 필요**(주황, 권한을 묻는 중) · **오류**(빨강)
@@ -26,7 +26,7 @@ Claude Code · Codex · Gemini CLI · Antigravity CLI(agy) 를 여러 개 띄우
 - 앱을 닫으면 Claude 를 사용자가 나가는 것과 같은 길(Ctrl+C)로 끝냅니다. 그래서 Claude 의 SessionEnd 훅도 돕니다
 - 앱이 어떻게 끝나든(강제 종료 포함) 띄운 claude 프로세스가 남지 않습니다
 - 화면은 한국어와 영어를 지원합니다. 처음에는 Windows 표시 언어를 따르고, 설정에서 바꿀 수 있습니다
-- 처음 켜면 **환경 점검** 창이 이 PC 의 Claude Code · Codex · Gemini CLI · agy 설치 여부와 버전을 보여 줍니다
+- 처음 켜면 **환경 점검** 창이 이 PC 의 Claude Code · Codex · agy 설치 여부와 버전을 보여 줍니다
 - 상태줄의 톱니 단추에서 설정 · 환경 점검 · **피드백 보내기**를 엽니다. 피드백은 보낼 내용을 미리 보여 준 뒤 GitHub 이슈 작성 화면을 엽니다
 - 자주 여는 폴더는 세션 메뉴의 **프리셋으로 저장** 으로 남겨, 새 세션 단추 · 명령 팔레트에서 폴더를 고르지 않고 엽니다. 설정에서 지웁니다
 - git 저장소에서 연 세션은 세션 메뉴 · 명령 팔레트의 **작업 트리로 새 세션** 으로, 저장소 옆 `<저장소>-worktrees\<이름>` 에 브랜치 `msm/<이름>` 을 만들어 같은 CLI 로 엽니다. AI 여럿이 한 저장소에서 서로의 변경을 덮지 않습니다. 다 쓴 폴더는 `git worktree remove` 로 지웁니다(앱은 지우지 않습니다)
@@ -55,7 +55,7 @@ Claude Code · Codex · Gemini CLI · Antigravity CLI(agy) 를 여러 개 띄우
 - 덮어쓰거나 덧붙이기 전 파일은 `%LOCALAPPDATA%\MultiSessionManager\vault-backups\` 에 남기고, 모든 쓰기를 `vault-audit.log` 에 적습니다
 - vault 가 git 저장소이고 "커밋 남기기"를 켜 두면, 양방향 모드에서 쓰기 전에 사용자의 커밋 안 한 변경을 먼저 한 번 커밋하고 AI 의 변경을 따로 커밋합니다. 그래서 AI 가 바꾼 것만 되돌릴 수 있습니다
 - 세션 메뉴의 **이 세션에 vault 붙이기** 로 세션마다 끌 수 있습니다. 바꾼 설정은 새로 띄우는(다시 시작하는) 세션부터 적용됩니다
-- Gemini CLI · agy 에는 아직 붙이지 않습니다(Gemini CLI 는 시작 인자로 MCP 서버를 더할 방법이 없습니다)
+- agy 는 시작 인자로 MCP 서버를 더할 수 없어, 설정의 **agy 플러그인**을 켜야 붙습니다(아래 "agy 플러그인")
 
 ### CLI 별 차이
 
@@ -63,14 +63,30 @@ Claude Code · Codex · Gemini CLI · Antigravity CLI(agy) 를 여러 개 띄우
 |---|---|---|
 | Claude Code | 앱이 대화 ID 를 정해 넘기고 `--resume` 으로 이어 갑니다 | 됩니다(Hook) |
 | Codex CLI | Codex 는 ID 를 미리 받지 않습니다. 첫 질문 뒤 Codex 가 남긴 기록(`~/.codex/sessions`)에서 같은 폴더·띄운 뒤에 생긴 대화를 찾아 묶고, 다음부터 `codex resume <ID>` 로 이어 갑니다 | 됩니다. Codex 의 터미널 알림(OSC 9)으로 턴 끝 · 승인 요청을 받고, 작업 중은 글을 치고 Enter 를 누른 때로 봅니다 |
-| Gemini CLI | `--session-id` 로 ID 를 정해 넘기고 `--resume` 으로 이어 갑니다 | 아직 없습니다(실행 중만 표시) |
-| Antigravity CLI(`agy`) | ID 를 미리 받지 않습니다. 첫 질문 뒤 agy 가 남긴 대화(`~/.gemini/antigravity-cli/conversations/<ID>.db`)에서 같은 폴더·띄운 뒤에 생긴 것을 찾아 묶고, 다음부터 `agy --conversation <ID>` 로 이어 갑니다 | 아직 없습니다(실행 중만 표시) |
+| Antigravity CLI(`agy`) | ID 를 미리 받지 않습니다. 첫 질문 뒤 agy 가 남긴 대화(`~/.gemini/antigravity-cli/conversations/<ID>.db`)에서 같은 폴더·띄운 뒤에 생긴 것을 찾아 묶고, 다음부터 `agy --conversation <ID>` 로 이어 갑니다. agy 플러그인을 켜면 agy 가 Hook 으로 알려 주는 대화 ID 로 바로 묶습니다 | agy 플러그인을 켜면 작업 중 · 입력 대기. 확인 필요(권한 요청)는 agy 가 알려 주는 Hook 이 없어 보이지 않습니다 |
 
 - Codex 세션 둘을 **같은 폴더에서 거의 동시에** 처음 띄우면 두 대화가 서로 바뀌어 묶일 수 있습니다. 묶은 뒤에는 바뀌지 않습니다
 - Codex 세션에서 아무것도 묻지 않고 닫으면 기록이 없어 다음에 새 대화로 시작합니다
 - agy 는 PATH 에 없으면 설치 기본 위치(`%LOCALAPPDATA%\agy\bin\agy.exe`)도 찾습니다. agy 1.5.32 로 처음 띄우기 · 묶기 · 이어 가기를 확인했습니다. 처음 여는 폴더는 agy 가 신뢰 여부를 묻습니다
-- **이전 대화 이어 열기**의 목록은 CLI 가 남긴 기록에서 읽습니다. Claude 는 `~/.claude/projects`, Codex 는 `~/.codex/sessions`(제목은 `session_index.jsonl`, `codex exec` 기록은 뺍니다), agy 는 대화 파일의 작업 폴더로 거르고 제목은 `agy conversations list` 에서 붙입니다. agy 는 이 답이 오는 데 10초쯤 걸립니다. 이미 목록에 있는 대화는 빼고 보여 줍니다
-- Gemini CLI 는 이 PC 에 설치돼 있지 않아 실제 실행으로는 확인하지 못했습니다. 인자와 기록 위치는 Gemini CLI 0.74.1 소스 기준입니다
+- **이전 대화 이어 열기**의 목록은 CLI 가 남긴 기록에서 읽습니다. Claude 는 `~/.claude/projects`, Codex 는 `~/.codex/sessions`(제목은 `session_index.jsonl`, `codex exec` 기록은 뺍니다), agy 는 대화 파일에 적힌 작업 폴더로 골라내고 제목은 `agy conversations list` 에서 붙입니다. agy 는 이 답이 오는 데 10초쯤 걸립니다. 이미 목록에 있는 대화는 빼고 보여 줍니다
+- 0.9 부터 Gemini CLI 연결은 뺐습니다. Google 쪽 CLI 는 Antigravity CLI(agy) 로 씁니다. 예전 목록의 Gemini 세션은 agy 세션으로 바뀌고, 두 CLI 의 대화 ID 가 서로 통하지 않아 다음에 띄우면 새 대화로 시작합니다
+
+### agy 플러그인
+
+agy 는 Claude 처럼 세션마다 Hook 이나 MCP 서버를 인자로 받지 않습니다(`--settings` 도 hooks · mcpServers 를 받지 않습니다). 그래서 **설정 → Antigravity CLI(agy)** 를 켜면 agy 의 전역 플러그인 폴더에 이 앱 몫의 폴더 하나를 만듭니다. agy 세션을 처음 만들 때도 한 번 묻습니다.
+
+```
+%USERPROFILE%\.gemini\config\plugins\multi-session-manager\
+  plugin.json       이름표
+  hooks.json        SessionStart · PreInvocation · PostToolUse · Stop 을 앱에 알림
+  mcp_config.json   vault 서버(앱 exe --vault-mcp-env)
+```
+
+- 세션마다 다른 값(Hook 주소, vault 폴더 · 모드)은 앱이 agy 를 띄울 때 환경 변수로 넘깁니다. 앱 밖에서 agy 를 쓰면 그 변수가 없어서 Hook 은 `{}` 만 돌려주고 vault 서버는 도구를 내놓지 않습니다
+- `PreToolUse` 는 걸지 않습니다. agy 는 이 Hook 의 답에 결정이 없으면 "허용" 으로 읽어, 사용자가 정한 권한 확인을 건너뛸 수 있기 때문입니다
+- Hook 은 Windows 에 들어 있는 `curl.exe` 로 앱(127.0.0.1)에 보냅니다
+- 사용자의 `hooks.json` · `mcp_config.json` 은 고치지 않습니다. 설정에서 끄면 위 폴더만 지웁니다
+- agy 1.6.1 로 확인했습니다: 상태(작업 중 → 입력 대기), 대화 ID 묶기, vault 읽기, 앱 밖 실행
 
 ## 설치와 실행
 
@@ -87,7 +103,7 @@ Claude Code · Codex · Gemini CLI · Antigravity CLI(agy) 를 여러 개 띄우
 
 | 준비물 | 확인 방법 |
 |---|---|
-| Claude Code · Codex · Gemini CLI · agy 중 하나 이상(PATH 에 있거나 설정에서 경로 지정) | `claude --version` · `codex --version` · `gemini --version` · `agy --version` |
+| Claude Code · Codex · agy 중 하나 이상(PATH 에 있거나 설정에서 경로 지정) | `claude --version` · `codex --version` · `agy --version` |
 | .NET 9 SDK | `dotnet --list-sdks` |
 | WebView2 런타임 (Windows 11 은 기본 설치) | 없으면 첫 실행 때 상태줄에 안내가 뜹니다 |
 
@@ -233,7 +249,7 @@ E2E 는 칸을 바꿀 때마다 Claude 가 그린 가로줄 길이를 터미널 
 | 0.7.0 | 5.8 · 5.9 묶어 배포 | 완료 |
 | 0.8.0 | 화면 정리(VS Code 처럼) · 5.10 묶어 배포 | 완료 |
 | 5.9 agy | Antigravity CLI 세션, 대화 묶기 · 이어 가기 | 완료 |
-| 5 확장 | Gemini · agy 상태 표시 | |
+| 5.11 agy 보강 | Gemini CLI 를 빼고 agy 로 대신, agy 플러그인(상태 표시 · vault · 대화 묶기), 이전 대화 이어 열기 | 완료 |
 
 ## 알려진 점
 
