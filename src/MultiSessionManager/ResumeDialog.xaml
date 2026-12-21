@@ -1,0 +1,42 @@
+<Window x:Class="MultiSessionManager.ResumeDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l="clr-namespace:MultiSessionManager.Localization"
+        Title="{l:T resume.title}" Width="560" Height="460" MinWidth="380" MinHeight="300"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource TextBrush}"
+        FontFamily="{StaticResource UiFont}" FontSize="13">
+    <Grid Margin="20,18,20,16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <TextBlock x:Name="FolderText" TextTrimming="CharacterEllipsis" Foreground="{StaticResource SubtleTextBrush}" FontSize="12" Margin="0,0,0,8" />
+        <TextBox x:Name="SearchBox" Grid.Row="1" AutomationProperties.Name="{l:T resume.search}" TextChanged="OnSearchChanged" PreviewKeyDown="OnSearchKey" />
+        <Grid Grid.Row="2" Margin="0,8,0,0">
+            <ListBox x:Name="Conversations" AutomationProperties.Name="{l:T resume.list}" Background="{StaticResource SidebarBrush}" BorderThickness="0" Padding="0,4"
+                     Foreground="{StaticResource TextBrush}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     ItemContainerStyle="{StaticResource FlatItem}" MouseDoubleClick="OnDoubleClick" SelectionChanged="OnSelectionChanged">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel Margin="0,3" ToolTip="{Binding Title}">
+                            <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding Detail}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBlock x:Name="EmptyText" Text="{l:T resume.loading}" Foreground="{StaticResource SubtleTextBrush}" TextWrapping="Wrap"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" Margin="20" />
+        </Grid>
+        <DockPanel Grid.Row="3" Margin="0,14,0,0">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button Content="{l:T common.cancel}" IsCancel="True" MinWidth="80" Margin="0,0,8,0" />
+                <Button x:Name="OkButton" Content="{l:T resume.ok}" IsDefault="True" IsEnabled="False" MinWidth="80" Style="{StaticResource PrimaryButton}" Click="OnOk" />
+            </StackPanel>
+            <TextBlock Text="{l:T resume.hint}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" />
+        </DockPanel>
+    </Grid>
+</Window>

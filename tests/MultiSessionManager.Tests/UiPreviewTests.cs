@@ -105,6 +105,34 @@ public sealed class UiPreviewTests
 
     // 공개판에 더한 창 셋을 한국어·영어로 그린다. 영어는 글이 길어 넘치는 곳이 없는지 보려는 것이다.
     [UiPreviewFact]
+    public void Resume_dialog() => OnSta(() =>
+    {
+        var now = DateTimeOffset.Now;
+        IReadOnlyList<Agents.PastConversation> Load() =>
+        [
+            new("6f1c2a90-0000-4000-8000-000000000001", "주문 API 에 시험 붙이기", now.AddMinutes(-12)),
+            new("0b7e44d1-0000-4000-8000-000000000002", "로그인 화면이 새로 고침 뒤 비는 문제", now.AddHours(-3)),
+            new("a93f0c27-0000-4000-8000-000000000003", "", now.AddDays(-1)),
+            new("5d22e8b4-0000-4000-8000-000000000004", "배포 스크립트 정리 · 작업 트리 둘로 나눠 시험", now.AddDays(-4)),
+            new("c4d0a113-0000-4000-8000-000000000005", "이미 목록에 있는 대화", now.AddDays(-5)),
+        ];
+        var dialog = new ResumeDialog("Claude Code", @"D:\lab\msm-demo\api", Load, new HashSet<string> { "c4d0a113-0000-4000-8000-000000000005" })
+        {
+            Left = -4000, Top = 0, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual,
+        };
+        dialog.Show();
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (DateTime.UtcNow < deadline && dialog.Conversations.Items.Count == 0)
+        {
+            Pump();
+            Thread.Sleep(50);
+        }
+        Assert.Equal(4, dialog.Conversations.Items.Count);
+        Save((FrameworkElement)dialog.Content, 560, 460, "resume.png");
+        dialog.Close();
+    });
+
+    [UiPreviewFact]
     public void Public_base_dialogs_in_both_languages() => OnSta(() =>
     {
         var clis = new List<CliInfo>

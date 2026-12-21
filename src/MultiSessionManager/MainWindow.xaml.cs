@@ -506,6 +506,9 @@ public partial class MainWindow : Window
         foreach (var kind in kinds)
             items.Add(new PaletteItem("\uE710", Loc.F("palette.newSession", AgentRouter.DisplayName(kind)), "", kinds.Count == 1 ? "Ctrl+Shift+T" : "",
                 "new session " + kind, () => NewSession(kind)));
+        foreach (var kind in _router.ResumableKinds)
+            items.Add(new PaletteItem("\uE81C", Loc.F("palette.resume", AgentRouter.DisplayName(kind)), "", "",
+                "resume past conversation history " + kind, () => ResumePast(kind)));
 
         if (Selected is { } cur)
         {
@@ -642,7 +645,7 @@ public partial class MainWindow : Window
         if (_manager is null) return;
         var kinds = _router.Kinds;
         var presets = App.Settings.Presets;
-        if (kinds.Count == 1 && presets.Count == 0)
+        if (kinds.Count == 1 && presets.Count == 0 && _router.ResumableKinds.Count == 0)
         {
             NewSession(kinds[0]);
             return;
@@ -656,6 +659,24 @@ public partial class MainWindow : Window
             var label = kinds.Count == 1 ? Loc.T("preset.pickFolder") : $"_{i + 1}  {AgentRouter.DisplayName(kind)}";
             var item = MenuEntry(label, "\uE756", true, (_, _) => NewSession(kind));
             menu.Items.Add(item);
+        }
+        // 지난 대화 이어 열기. CLI 가 하나면 바로, 여럿이면 하위 메뉴로 고른다.
+        var resumable = ordered.Where(k => _router.ResumableKinds.Contains(k, StringComparer.OrdinalIgnoreCase)).ToList();
+        if (resumable.Count > 0)
+        {
+            menu.Items.Add(new Separator());
+            if (resumable.Count == 1)
+            {
+                var only = resumable[0];
+                menu.Items.Add(MenuEntry(Loc.T("resume.menu") + "…", "\uE81C", true, (_, _) => ResumePast(only)));
+            }
+            else
+            {
+                var sub = MenuEntry(Loc.T("resume.menu"), "\uE81C", true, (_, _) => { });
+                foreach (var kind in resumable)
+                    sub.Items.Add(MenuEntry(AgentRouter.DisplayName(kind) + "…", "\uE756", true, (_, _) => ResumePast(kind)));
+                menu.Items.Add(sub);
+            }
         }
         // 프리셋은 폴더를 묻지 않고 바로 연다.
         if (presets.Count > 0) menu.Items.Add(new Separator());
@@ -677,6 +698,24 @@ public partial class MainWindow : Window
             dialog.InitialDirectory = Path.GetDirectoryName(current.WorkingDirectory) ?? current.WorkingDirectory;
         if (dialog.ShowDialog(this) != true) return;
         AddSession(dialog.FolderName, null, agent);
+    }
+
+    /// <summary>폴더를 고르고, 그 폴더의 지난 대화 중 하나를 골라 새 세션으로 이어 연다.</summary>
+    private void ResumePast(string agent)
+    {
+        if (_manager is null) return;
+        var folderDialog = new OpenFolderDialog { Title = Loc.T("main.pickFolder") };
+        if (Selected is { } current && Directory.Exists(current.WorkingDirectory))
+            folderDialog.InitialDirectory = current.WorkingDirectory;
+        if (folderDialog.ShowDialog(this) != true) return;
+        var folder = folderDialog.FolderName;
+        var claimed = _manager.Sessions.Select(s => s.Record.AgentSessionId).Where(id => !string.IsNullOrEmpty(id))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var dialog = new ResumeDialog(AgentRouter.DisplayName(agent), folder, () => _router.ListConversations(agent, folder), claimed) { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.Chosen is not { } chosen) return;
+        AppLog.Info($"지난 대화 이어 열기 {agent} {chosen.Id}");
+        var title = string.IsNullOrWhiteSpace(chosen.Title) ? null : chosen.Title.Length <= 40 ? chosen.Title : chosen.Title[..40] + "…";
+        AddSession(folder, title, agent, chosen.Id);
     }
 
     private void OpenPreset(Sessions.SessionPreset preset)
@@ -767,9 +806,9 @@ public partial class MainWindow : Window
         SetStatus(Loc.F("worktree.created", created.Path, created.Branch));
     }
 
-    private void AddSession(string folder, string? title, string agent)
+    private void AddSession(string folder, string? title, string agent, string? conversationId = null)
     {
-        var session = _manager!.Create(folder, title, agent);
+        var session = _manager!.Create(folder, title, agent, conversationId);
         if (!string.Equals(App.Settings.LastAgent, agent, StringComparison.OrdinalIgnoreCase))
         {
             App.Settings.LastAgent = agent;

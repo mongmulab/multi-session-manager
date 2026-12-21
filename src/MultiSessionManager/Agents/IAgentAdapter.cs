@@ -31,6 +31,12 @@ public interface IAgentAdapter
     /// <paramref name="claimed"/> 는 다른 세션이 이미 가진 ID 라 고르지 않는다. 디스크를 본다.
     /// </summary>
     bool Bind(SessionRecord session, IReadOnlySet<string> claimed) => false;
+
+    /// <summary>지난 대화를 골라 이어 열 수 있는지.</summary>
+    bool CanListConversations => false;
+
+    /// <summary>이 폴더에서 했던 지난 대화, 새 것부터. 디스크를 보고 CLI 를 부를 수도 있어 UI 스레드 밖에서 부른다.</summary>
+    IReadOnlyList<PastConversation> ListConversations(string workingDirectory) => [];
 }
 
 /// <param name="Resumes">이전 대화를 이어 가는지.</param>

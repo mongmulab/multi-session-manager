@@ -69,6 +69,7 @@ Claude Code · Codex · Gemini CLI · Antigravity CLI(agy) 를 여러 개 띄우
 - Codex 세션 둘을 **같은 폴더에서 거의 동시에** 처음 띄우면 두 대화가 서로 바뀌어 묶일 수 있습니다. 묶은 뒤에는 바뀌지 않습니다
 - Codex 세션에서 아무것도 묻지 않고 닫으면 기록이 없어 다음에 새 대화로 시작합니다
 - agy 는 PATH 에 없으면 설치 기본 위치(`%LOCALAPPDATA%\agy\bin\agy.exe`)도 찾습니다. agy 1.5.32 로 처음 띄우기 · 묶기 · 이어 가기를 확인했습니다. 처음 여는 폴더는 agy 가 신뢰 여부를 묻습니다
+- **이전 대화 이어 열기**의 목록은 CLI 가 남긴 기록에서 읽습니다. Claude 는 `~/.claude/projects`, Codex 는 `~/.codex/sessions`(제목은 `session_index.jsonl`, `codex exec` 기록은 뺍니다), agy 는 대화 파일의 작업 폴더로 거르고 제목은 `agy conversations list` 에서 붙입니다. agy 는 이 답이 오는 데 10초쯤 걸립니다. 이미 목록에 있는 대화는 빼고 보여 줍니다
 - Gemini CLI 는 이 PC 에 설치돼 있지 않아 실제 실행으로는 확인하지 못했습니다. 인자와 기록 위치는 Gemini CLI 0.74.1 소스 기준입니다
 
 ## 설치와 실행
@@ -115,6 +116,7 @@ dotnet publish src/MultiSessionManager -p:PublishProfile=win-x64   # → publish
 | 복사 | 글자를 드래그한 뒤 `Ctrl+C`. 고른 글자가 없으면 `Ctrl+C` 는 그대로 Claude 에 가서 작업을 멈춥니다 |
 | 붙여넣기 | `Ctrl+V` |
 | 대화 이어 가기 | 멈춘 세션을 고르고 **[다시 시작]** |
+| 예전 대화 가져오기 | **[+ 새 세션]** → **이전 대화 이어 열기** → CLI · 폴더를 고르면 그 폴더에서 했던 대화가 새 것부터 나옵니다. 앱 밖에서 시작한 대화도 됩니다(Claude Code · Codex · agy) |
 | 화면 나누기 | **[1칸] [2칸] [4칸]** 또는 `Ctrl+Alt+1` · `2` · `4`. 터미널을 쓰는 중에도 됩니다 |
 | 칸 고르기 | 칸을 누르면 파란 테두리가 옮겨 가고, 왼쪽 목록 선택도 따라옵니다 |
 | 다른 세션을 칸에 넣기 | 칸을 고른 뒤 목록에서 세션을 누릅니다. 이미 다른 칸에 떠 있으면 그 칸으로 옮겨 갑니다 |

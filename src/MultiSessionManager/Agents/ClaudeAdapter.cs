@@ -106,6 +106,11 @@ public sealed class ClaudeAdapter : IAgentAdapter
         return new AgentLaunch(AgentProcess.StartInfo(_executable, args, session.WorkingDirectory, env, columns, rows), resumes);
     }
 
+    public bool CanListConversations => true;
+
+    public IReadOnlyList<PastConversation> ListConversations(string workingDirectory) =>
+        PastConversations.Claude(_projectsDirectory, workingDirectory);
+
     public bool HasConversation(SessionRecord session) =>
         ClaudeTranscriptLocator.Find(_projectsDirectory, session.AgentSessionId) is not null;
 }
