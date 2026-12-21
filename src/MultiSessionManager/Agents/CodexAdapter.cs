@@ -59,6 +59,11 @@ public sealed class CodexAdapter : IAgentAdapter
 
     public bool ReportsByTerminalNotifications => true;
 
+    public bool CanListConversations => true;
+
+    public IReadOnlyList<PastConversation> ListConversations(string workingDirectory) =>
+        PastConversations.Codex(_sessionsDirectory, workingDirectory);
+
     public bool HasConversation(SessionRecord session) =>
         !NeedsBinding(session) && CodexSessionLocator.Find(_sessionsDirectory, session.AgentSessionId) is not null;
 

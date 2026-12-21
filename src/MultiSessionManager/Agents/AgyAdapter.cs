@@ -52,6 +52,18 @@ public sealed class AgyAdapter : IAgentAdapter
         return true;
     }
 
+    public bool CanListConversations => true;
+
+    /// <summary>제목은 agy 에 물어서 붙인다. agy 가 답하는 데 몇 초 걸려서, 파일을 훑는 동안 같이 묻는다.</summary>
+    public IReadOnlyList<PastConversation> ListConversations(string workingDirectory)
+    {
+        var asking = Task.Run(() => PastConversations.AgyTitles(_executable, TimeSpan.FromSeconds(20)));
+        var found = PastConversations.Agy(_conversationsDirectory, workingDirectory, new Dictionary<string, string>());
+        if (found.Count == 0) return found;
+        var titles = asking.GetAwaiter().GetResult();
+        return found.Select(c => titles.TryGetValue(c.Id, out var t) ? c with { Title = PastConversations.Shorten(t) } : c).ToList();
+    }
+
     public bool HasConversation(SessionRecord session) =>
         !NeedsBinding(session) && AgyConversationLocator.Find(_conversationsDirectory, session.AgentSessionId) is not null;
 

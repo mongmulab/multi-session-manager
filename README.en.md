@@ -62,6 +62,7 @@ The server is this same executable run with `--vault-mcp`, so there is nothing e
 - If you start two Codex sessions in the **same folder at almost the same moment**, their conversations may be bound the wrong way round. Once bound, they stay put
 - A Codex session closed before any prompt has no record, so it starts a new conversation next time
 - If agy is not in PATH, the default install location (`%LOCALAPPDATA%\agy\bin\agy.exe`) is checked. Start, bind and resume were tested with agy 1.5.32. agy asks whether to trust a folder the first time
+- **Resume a past conversation** (new session menu) lists the conversations a CLI recorded for a folder, newest first, including ones started outside the app. Claude reads `~/.claude/projects`, Codex reads `~/.codex/sessions` (titles from `session_index.jsonl`, `codex exec` runs left out), and agy filters conversation files by their workspace and takes titles from `agy conversations list`, which takes about 10 seconds. Conversations already in the list are left out
 - Gemini CLI was not installed on the development PC, so it has not been run for real. Its arguments and record location follow the Gemini CLI 0.74.1 source
 
 ## Install and run

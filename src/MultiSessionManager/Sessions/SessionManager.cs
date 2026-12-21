@@ -37,7 +37,8 @@ public sealed class SessionManager : IDisposable
             Layout.Slots[0] = Sessions[0].Id;
     }
 
-    public Session Create(string workingDirectory, string? title = null, string agent = "claude")
+    /// <param name="conversationId">이어 열 지난 대화. 주면 그 대화로 시작하고, 없으면 새 대화.</param>
+    public Session Create(string workingDirectory, string? title = null, string agent = "claude", string? conversationId = null)
     {
         var record = new SessionRecord
         {
@@ -46,6 +47,8 @@ public sealed class SessionManager : IDisposable
             Agent = agent,
         };
         _adapter.Initialize(record);
+        if (!string.IsNullOrEmpty(conversationId))
+            record.AgentSessionId = conversationId;
         var session = new Session(record);
         Sessions.Add(session);
         Save();

@@ -36,6 +36,12 @@ public sealed class AgentRouter : IAgentAdapter
 
     public bool Bind(SessionRecord session, IReadOnlySet<string> claimed) => For(session.Agent)?.Bind(session, claimed) ?? false;
 
+    /// <summary>지난 대화를 골라 열 수 있는 CLI, 넣은 순서대로.</summary>
+    public IReadOnlyList<string> ResumableKinds => _adapters.Where(a => a.CanListConversations).Select(a => a.Kind).ToList();
+
+    public IReadOnlyList<PastConversation> ListConversations(string kind, string workingDirectory) =>
+        For(kind)?.ListConversations(workingDirectory) ?? [];
+
     /// <summary>화면에 쓰는 이름. 모르는 값은 그대로 보여 준다.</summary>
     public static string DisplayName(string kind) =>
         CliProbe.All.FirstOrDefault(k => string.Equals(k.Kind, kind, StringComparison.OrdinalIgnoreCase))?.Name ?? kind;
