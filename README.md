@@ -10,7 +10,7 @@ Claude Code · Codex · Antigravity CLI(agy) 를 여러 개 띄우면 PowerShell
 
 ![세션 넷을 4칸으로 띄운 화면. 왼쪽은 두 줄 세션 목록, 칸마다 탭 모양 머리와 다시 시작 · 멈추기 단추가 있다](docs/images/main_status.png)
 
-> 지금은 0.8.0 입니다. Codex · Antigravity CLI(agy), Codex 상태 표시, 명령 팔레트, Obsidian vault 연결, 프리셋, 작업 트리 세션, 변경 보기(세션 시작 대비 · 자동 새로 고침)까지 들어 있습니다. 화면은 VS Code 처럼 촘촘하게 다시 짰습니다. Windows 10 1809 이상, Windows 전용입니다.
+> 지금은 0.9.0 입니다. Codex · Antigravity CLI(agy), Claude · Codex · agy 상태 표시(agy 는 플러그인을 켜면), 이전 대화 이어 열기, 파일 끌어다 놓기, 명령 팔레트, Obsidian vault 연결, 프리셋, 작업 트리 세션, 변경 보기까지 들어 있습니다. Gemini CLI 연결은 0.9 부터 뺐습니다. Windows 10 1809 이상, Windows 전용입니다.
 
 ## 할 수 있는 것
 
@@ -129,8 +129,10 @@ dotnet publish src/MultiSessionManager -p:PublishProfile=win-x64   # → publish
 | 무엇이든 찾아 실행 | `Ctrl+Shift+P` **명령 팔레트**. 세션 이름·폴더나 명령 이름을 치고 Enter. 한글은 초성으로도 찾습니다(`ㅅㅅ` → 새 세션). 터미널을 쓰는 중에도 됩니다 |
 | 세션 찾기 | 목록 위 찾기 칸, 또는 목록에서 `Ctrl+F`. 이름·폴더·CLI·상태로 거릅니다. Enter 는 첫 세션으로 갑니다 |
 | 이름 바꾸기 | 목록에서 더블클릭, `F2`, 또는 **[이름 변경]** |
-| 복사 | 글자를 드래그한 뒤 `Ctrl+C`. 고른 글자가 없으면 `Ctrl+C` 는 그대로 Claude 에 가서 작업을 멈춥니다 |
-| 붙여넣기 | `Ctrl+V` |
+| 복사 | 글자를 드래그한 뒤 `Ctrl+C`(또는 `Ctrl+Shift+C` · 오른쪽 클릭). 고른 글자가 없으면 `Ctrl+C` 는 그대로 Claude 에 가서 작업을 멈춥니다. Claude 전체 화면에서 마우스로 고른 글자도 클립보드에 들어갑니다 |
+| 붙여넣기 | `Ctrl+V` · `Ctrl+Shift+V` · 고른 글자가 없을 때 오른쪽 클릭 |
+| 줄 바꿈 | `Shift+Enter` (Claude · Codex · agy 모두 제출하지 않고 줄만 바꿉니다) |
+| 파일 경로 넣기 | 탐색기에서 파일을 터미널 칸으로 끌어다 놓습니다. 빈칸이 있는 경로는 큰따옴표로 감쌉니다 |
 | 대화 이어 가기 | 멈춘 세션을 고르고 **[다시 시작]** |
 | 예전 대화 가져오기 | **[+ 새 세션]** → **이전 대화 이어 열기** → CLI · 폴더를 고르면 그 폴더에서 했던 대화가 새 것부터 나옵니다. 앱 밖에서 시작한 대화도 됩니다(Claude Code · Codex · agy) |
 | 화면 나누기 | **[1칸] [2칸] [4칸]** 또는 `Ctrl+Alt+1` · `2` · `4`. 터미널을 쓰는 중에도 됩니다 |
@@ -248,6 +250,7 @@ E2E 는 칸을 바꿀 때마다 Claude 가 그린 가로줄 길이를 터미널 
 | 0.6.0 | 5.6 · 5.7 묶어 배포 | 완료 |
 | 0.7.0 | 5.8 · 5.9 묶어 배포 | 완료 |
 | 0.8.0 | 화면 정리(VS Code 처럼) · 5.10 묶어 배포 | 완료 |
+| 0.9.0 | 5.11 · Shift+Enter 줄 바꿈 · 파일 끌어다 놓기 · 복사 보강 묶어 배포 | 완료 |
 | 5.9 agy | Antigravity CLI 세션, 대화 묶기 · 이어 가기 | 완료 |
 | 5.11 agy 보강 | Gemini CLI 를 빼고 agy 로 대신, agy 플러그인(상태 표시 · vault · 대화 묶기), 이전 대화 이어 열기 | 완료 |
 

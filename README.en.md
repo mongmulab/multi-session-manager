@@ -114,7 +114,9 @@ A single-file build: `dotnet publish src/MultiSessionManager -p:PublishProfile=w
 | Find and run anything | `Ctrl+Shift+P` **command palette**: type a session name, folder or command and press Enter. Works while typing in a terminal |
 | Find a session | The search box above the list, or `Ctrl+F` in the list. Filters by name, folder, CLI and status |
 | Rename | Double-click, `F2`, or **Rename** |
-| Copy / paste | Select text then `Ctrl+C` (with no selection, `Ctrl+C` goes to Claude) / `Ctrl+V` |
+| Copy / paste | Select text then `Ctrl+C`, `Ctrl+Shift+C` or right-click (with no selection, `Ctrl+C` goes to Claude). Text selected with the mouse in Claude's fullscreen view is copied too. Paste with `Ctrl+V`, `Ctrl+Shift+V`, or right-click with no selection |
+| New line | `Shift+Enter` (Claude, Codex and agy insert a line break instead of sending) |
+| Insert a file path | Drag files from Explorer onto a terminal pane. Paths with spaces are quoted |
 | Split the screen | **1 / 2 / 4 panes** or `Ctrl+Alt+1` · `2` · `4` |
 | Settings | Gear button → **Settings…** or `Ctrl+,` |
 | Report a problem | Gear button → **Send feedback…** |

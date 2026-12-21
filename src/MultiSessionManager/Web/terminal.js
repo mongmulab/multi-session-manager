@@ -37,6 +37,13 @@
 
   const post = (msg) => window.chrome.webview.postMessage(msg);
 
+  // 칸 밖(빈 칸 · 칸막이)에 파일을 놓아도 WebView 가 그 파일로 이동하지 않게 막는다.
+  for (const type of ['dragover', 'drop']) {
+    window.addEventListener(type, (e) => {
+      if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) e.preventDefault();
+    });
+  }
+
   // 칸 번호 → 격자 위치. 열·행 사이의 2번 트랙은 칸막이 자리다.
   const AREA = [
     { col: 1, row: 1 },
@@ -93,6 +100,32 @@
     term.open(host);
 
     term.onData((data) => post({ t: 'in', id, data }));
+
+    // OSC 52: CLI 가 "이 글을 클립보드에 넣어 달라" 고 보내는 신호. Claude Code 전체 화면 모드에서
+    // 마우스로 고른 글자는 이 길로 온다. 쓰기만 받고, 클립보드를 읽어 가려는 요청(?)은 무시한다.
+    term.parser.registerOscHandler(52, (data) => {
+      const semi = data.indexOf(';');
+      const payload = semi >= 0 ? data.slice(semi + 1) : data;
+      if (!payload || payload === '?') return true;
+      try {
+        const bytes = Uint8Array.from(atob(payload), (c) => c.charCodeAt(0));
+        const text = new TextDecoder('utf-8').decode(bytes);
+        if (text) post({ t: 'copy', text });
+      } catch { /* base64 가 아니면 버린다 */ }
+      return true;
+    });
+
+    // 오른쪽 단추: 골라 둔 글자가 있으면 복사, 없으면 붙여넣기(Windows Terminal 과 같다).
+    host.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      if (term.hasSelection()) {
+        post({ t: 'copy', text: term.getSelection() });
+        term.clearSelection();
+      } else {
+        post({ t: 'pasteRequest', id });
+      }
+      term.focus();
+    });
     term.onResize(({ cols, rows }) => queueResize(id, cols, rows));
 
     // 글자를 골라 둔 상태의 Ctrl+C 는 복사로, 아니면 그대로 CLI 에 보내 작업을 멈추게 한다.
@@ -110,12 +143,51 @@
         post({ t: 'command', name: 'palette' });
         return false;
       }
-      if (e.type === 'keydown' && e.ctrlKey && !e.shiftKey && e.key === 'c' && term.hasSelection()) {
-        navigator.clipboard.writeText(term.getSelection());
-        term.clearSelection();
+      // xterm 은 Shift+Enter 도 Enter 와 같은 \r 로 보내 CLI 가 바로 제출해 버린다.
+      // VS Code 터미널에서 Claude Code 가 쓰는 것과 같이 ESC + Enter 를 보낸다. Claude · Codex · agy 모두 줄 바꿈으로 읽는다.
+      // 한글 조합 중(isComposing)에는 IME 에 맡긴다.
+      if (e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing) {
+        if (e.type === 'keydown') post({ t: 'in', id, data: '\x1b\r' });
+        return false;
+      }
+      // 골라 둔 글자 복사: Ctrl+C(골라 둔 것이 있을 때) · Ctrl+Shift+C · Ctrl+Insert.
+      // 브라우저 클립보드(navigator.clipboard)는 WebView 안에서 조용히 실패할 때가 있어 호스트(WPF)가 넣는다.
+      const copyKey = e.ctrlKey && !e.altKey && ((e.code === 'KeyC' && (e.shiftKey || term.hasSelection())) || (!e.shiftKey && e.code === 'Insert'));
+      if (copyKey) {
+        if (e.type === 'keydown' && term.hasSelection()) {
+          post({ t: 'copy', text: term.getSelection() });
+          term.clearSelection();
+        }
+        return false;
+      }
+      // Ctrl+Shift+V · Shift+Insert 붙여넣기. Ctrl+V 는 브라우저 붙여넣기로 그대로 둔다.
+      if ((e.ctrlKey && e.shiftKey && !e.altKey && e.code === 'KeyV') || (e.shiftKey && !e.ctrlKey && !e.altKey && e.code === 'Insert')) {
+        if (e.type === 'keydown') post({ t: 'pasteRequest', id });
         return false;
       }
       return true;
+    });
+
+    // 파일을 끌어다 놓으면 경로를 입력한다. 페이지는 전체 경로를 모르니 파일 객체를 호스트로 넘기고,
+    // 호스트가 경로를 읽어 이 세션의 입력으로 보낸다.
+    const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+    pane.addEventListener('dragover', (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+      pane.classList.add('drop-target');
+    });
+    pane.addEventListener('dragleave', (e) => {
+      if (!pane.contains(e.relatedTarget)) pane.classList.remove('drop-target');
+    });
+    pane.addEventListener('drop', (e) => {
+      pane.classList.remove('drop-target');
+      if (!hasFiles(e) || e.dataTransfer.files.length === 0) return;
+      e.preventDefault();
+      window.chrome.webview.postMessageWithAdditionalObjects({ t: 'drop', id }, e.dataTransfer.files);
+      const slot = layout.slots.indexOf(id);
+      if (slot >= 0 && slot !== layout.focus) post({ t: 'focus', slot });
+      term.focus();
     });
 
     // 칸을 누르면 그 칸이 포커스를 받는다. 호스트는 왼쪽 목록 선택을 맞춘다.
@@ -266,6 +338,12 @@
       case 'exit': {
         const entry = terms.get(m.id);
         if (entry) entry.term.write(`\r\n\x1b[90m[${m.text}]\x1b[0m\r\n`);
+        break;
+      }
+      case 'paste': {
+        // term.paste 는 CLI 가 켠 bracketed paste 를 지키고 줄바꿈을 \r 로 맞춘다.
+        const entry = terms.get(m.id);
+        if (entry && m.text) entry.term.paste(m.text);
         break;
       }
       case 'dispose': dispose(m.id); break;
