@@ -220,3 +220,6 @@ body.dragging-row, body.dragging-row * { cursor: row-resize !important; user-sel
 .xterm-viewport::-webkit-scrollbar-track { background: transparent; }
 .xterm-viewport::-webkit-scrollbar-thumb { background: #4a4a4a; border-radius: 4px; }
 .xterm-viewport::-webkit-scrollbar-thumb:hover { background: #6a6a6a; }
+
+/* 파일을 끌어 올렸을 때: 놓을 칸을 강조색 테두리로 보여 준다. */
+.pane.drop-target { outline: 2px dashed var(--accent, #3794ff); outline-offset: -2px; }

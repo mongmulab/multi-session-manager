@@ -129,6 +129,24 @@ public sealed class TerminalBridge : IDisposable
             case "in":
                 Input?.Invoke(root.GetProperty("id").GetString()!, root.GetProperty("data").GetString() ?? "");
                 break;
+            case "copy":
+                // 페이지의 복사(골라 둔 글자 · CLI 의 OSC 52). 브라우저 클립보드 대신 WPF 클립보드에 넣는다.
+                CopyToClipboard(root.GetProperty("text").GetString() ?? "");
+                break;
+            case "pasteRequest":
+                var text = ReadClipboard();
+                if (!string.IsNullOrEmpty(text))
+                    Send(new { t = "paste", id = root.GetProperty("id").GetString(), text });
+                break;
+            case "drop":
+                // 끌어다 놓은 파일. 페이지는 전체 경로를 모르므로 WebView2 가 함께 넘긴 파일 객체에서 읽는다.
+                var paths = new List<string>();
+                if (e.AdditionalObjects is { } objects)
+                    foreach (var o in objects)
+                        if (o is CoreWebView2File f && !string.IsNullOrEmpty(f.Path)) paths.Add(f.Path);
+                if (paths.Count > 0)
+                    Input?.Invoke(root.GetProperty("id").GetString()!, DropText.Format(paths));
+                break;
             case "resize":
                 Resized?.Invoke(root.GetProperty("id").GetString()!, root.GetProperty("cols").GetInt32(), root.GetProperty("rows").GetInt32());
                 break;
@@ -145,6 +163,28 @@ public sealed class TerminalBridge : IDisposable
                 RatiosChanged?.Invoke(root.GetProperty("col").GetDouble(), root.GetProperty("row").GetDouble());
                 break;
         }
+    }
+
+    // 다른 프로그램이 클립보드를 잡고 있으면 COMException(CLIPBRD_E_CANT_OPEN) 이 난다. 잠깐씩 몇 번 다시 해 본다.
+    private static void CopyToClipboard(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        for (var i = 0; i < 5; i++)
+        {
+            try { System.Windows.Clipboard.SetDataObject(text, true); return; }
+            catch (System.Runtime.InteropServices.COMException) { Thread.Sleep(30); }
+        }
+        AppLog.Info("클립보드에 넣지 못함(다른 프로그램이 잡고 있음)");
+    }
+
+    private static string ReadClipboard()
+    {
+        for (var i = 0; i < 5; i++)
+        {
+            try { return System.Windows.Clipboard.ContainsText() ? System.Windows.Clipboard.GetText() : ""; }
+            catch (System.Runtime.InteropServices.COMException) { Thread.Sleep(30); }
+        }
+        return "";
     }
 
     public void Dispose()
