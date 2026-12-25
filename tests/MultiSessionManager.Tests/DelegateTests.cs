@@ -277,6 +277,147 @@ public sealed class DelegateTests : TempDirTest
         Assert.DoesNotContain(args, a => a.Contains("bypass", StringComparison.OrdinalIgnoreCase) || a == "--approve-for-me");
     }
 
+    // ── 리뷰어 고르기 ──
+
+    [Theory]
+    [InlineData("agy", "agy")]
+    [InlineData("BOTH", "both")]
+    [InlineData("codex", "codex")]
+    [InlineData("gemini", "codex")]
+    [InlineData(null, "codex")]
+    public void Reviewer_setting_is_codex_agy_or_both(string? value, string expected)
+    {
+        var o = new DelegateOptions { Reviewer = value! };
+        o.Normalize();
+        Assert.Equal(expected, o.Reviewer);
+    }
+
+    [Fact]
+    public void Reviewer_setting_picks_the_runner()
+    {
+        using var job = new Pty.ProcessJob();
+        var settings = new AppSettings();
+        Assert.IsType<CodexReviewRunner>(Reviewers.Create("codex", settings, job));
+        Assert.IsType<AgyReviewRunner>(Reviewers.Create("agy", settings, job));
+        var both = Assert.IsType<CombinedReviewRunner>(Reviewers.Create("both", settings, job));
+        Assert.Equal("Codex · agy", both.DisplayName);
+        Assert.Equal("both", both.Kind);
+    }
+
+    [Fact]
+    public void Delegator_asks_the_setting_each_time()
+    {
+        var settings = new AppSettings();
+        var d = new Delegator(() => settings, name => new NamedRunner(name, () => null));
+        Assert.Equal("codex", d.Runner.Kind);
+        settings.Delegate.Reviewer = "agy";
+        Assert.Equal("agy", d.Runner.Kind);
+    }
+
+    [Fact]
+    public void Agy_runs_in_plan_mode_and_reads_the_prompt_from_a_file()
+    {
+        var args = AgyReviewRunner.Arguments(@"C:\w\prompt.md", @"C:\w", @"C:\w\schema.json", TimeSpan.FromMinutes(10));
+        Assert.Equal(["--mode", "plan", "--sandbox"], args.Take(3));
+        Assert.Contains("--json-schema", args);
+        Assert.Equal(["--add-dir", @"C:\w"], args.SkipWhile(a => a != "--add-dir").Take(2));
+        Assert.Equal("600s", args[args.ToList().IndexOf("--print-timeout") + 1]);
+        // -p 는 값을 붙여 쓴다(따로 쓰면 다음 인자를 지시문으로 먹는다). 지시문에 파일 경로가 들어간다.
+        Assert.StartsWith("-p=", args[^1]);
+        Assert.Contains(@"C:\w\prompt.md", args[^1]);
+        Assert.DoesNotContain(args, a => a.Contains("dangerously", StringComparison.OrdinalIgnoreCase) || a == "accept-edits" || a == "auto");
+    }
+
+    [Fact]
+    public void Agy_output_is_read_from_structured_output()
+    {
+        var json = """
+            {"conversation_id":"78f578eb-96c4-4870-a72d-58b634103aa1","status":"SUCCESS","response":"",
+             "structured_output":{"summary":"둘","findings":[{"severity":"low","file":"m.py","line":5,"title":"b","detail":"d"},
+                                                           {"severity":"high","file":"m.py","line":2,"title":"a","detail":"d"}]}}
+            """;
+        var (r, id, err) = AgyReviewRunner.ParseOutput(json);
+        Assert.Null(err);
+        Assert.Equal("78f578eb-96c4-4870-a72d-58b634103aa1", id);
+        Assert.Equal("둘", r!.Summary);
+        Assert.Equal(["a", "b"], r.Findings.Select(f => f.Title));
+    }
+
+    [Fact]
+    public void Agy_output_falls_back_to_the_response_text()
+    {
+        var json = """{"conversation_id":"x","status":"SUCCESS","response":"{\"summary\":\"ok\",\"findings\":[]}\n"}""";
+        var (r, _, err) = AgyReviewRunner.ParseOutput(json);
+        Assert.Null(err);
+        Assert.Equal("ok", r!.Summary);
+    }
+
+    [Theory]
+    [InlineData("""{"conversation_id":"","status":"ERROR","error":"Error: empty prompt"}""", "Error: empty prompt")]
+    [InlineData("""{"conversation_id":"c","status":"SUCCESS","response":"그냥 글"}""", "bad-output")]
+    [InlineData("agy: not logged in", "no-output")]
+    public void Agy_failures_are_reported(string stdout, string expected)
+    {
+        var (r, _, err) = AgyReviewRunner.ParseOutput(stdout);
+        Assert.Null(r);
+        Assert.Equal(expected, err);
+    }
+
+    [Fact]
+    public async Task Both_reviewers_are_merged_and_tagged()
+    {
+        var codex = new NamedRunner("codex", () => new ReviewResult("c", DelegatePolicy.Tag([F("same", Severity.Low)], "Codex")));
+        var agy = new NamedRunner("agy", () => new ReviewResult("a", DelegatePolicy.Tag([F("big", Severity.High)], "agy")));
+        var both = new CombinedReviewRunner([codex, agy]);
+        var o = await both.RunAsync(new ReviewRequest("t-" + Guid.NewGuid().ToString("N"), Dir, "p", TimeSpan.FromMinutes(1)), default);
+        Assert.Null(o.Error);
+        Assert.Equal(["big", "same"], o.Result!.Findings.Select(f => f.Title));
+        Assert.Equal(["agy", "Codex"], o.Result.Findings.Select(f => f.Reviewer));
+        Assert.Contains("codex: c", o.Result.Summary);
+        Assert.Contains("agy: a", o.Result.Summary);
+        // 각자 하위 폴더에 기록한다.
+        Assert.EndsWith(Path.DirectorySeparatorChar + "codex", codex.LastJobId);
+        Assert.NotEqual(codex.LastJobId, agy.LastJobId);
+        var text = DelegatePolicy.BuildReturnText(both.DisplayName, o.Result.Findings, 4000, "ko");
+        Assert.Contains("[높음 · agy]", text);
+        Assert.Contains("[낮음 · Codex]", text);
+    }
+
+    [Fact]
+    public async Task One_failed_reviewer_keeps_the_other_result()
+    {
+        var both = new CombinedReviewRunner([new NamedRunner("codex", () => null), new NamedRunner("agy", () => new ReviewResult("a", [F("x")]))]);
+        var o = await both.RunAsync(new ReviewRequest("t-" + Guid.NewGuid().ToString("N"), Dir, "p", TimeSpan.FromMinutes(1)), default);
+        Assert.Single(o.Result!.Findings);
+        Assert.Equal("codex: boom", o.Error);
+
+        var none = new CombinedReviewRunner([new NamedRunner("codex", () => null), new NamedRunner("agy", () => null)]);
+        var f = await none.RunAsync(new ReviewRequest("t-" + Guid.NewGuid().ToString("N"), Dir, "p", TimeSpan.FromMinutes(1)), default);
+        Assert.Null(f.Result);
+        Assert.Equal("codex: boom / agy: boom", f.Error);
+    }
+
+    [Fact]
+    public void One_reviewer_does_not_repeat_its_name_on_each_finding()
+    {
+        var text = DelegatePolicy.BuildReturnText("agy", DelegatePolicy.Tag([F("x")], "agy"), 4000, "ko");
+        Assert.Contains("1. [보통] a.cs:1 x", text);
+    }
+
+    private sealed class NamedRunner(string kind, Func<ReviewResult?> result, bool available = true) : IReviewRunner
+    {
+        public string? LastJobId;
+        public string Kind => kind;
+        public string DisplayName => kind;
+        public bool Available => available;
+        public Task<ReviewOutcome> RunAsync(ReviewRequest request, CancellationToken ct)
+        {
+            LastJobId = request.JobId;
+            var r = result();
+            return Task.FromResult(new ReviewOutcome(r, r is null ? "boom" : null, r is null ? 1 : 0, ""));
+        }
+    }
+
     private sealed class FakeRunner(Func<ReviewResult?> result) : IReviewRunner
     {
         public int Calls;

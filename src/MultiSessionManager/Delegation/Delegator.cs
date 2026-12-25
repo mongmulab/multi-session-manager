@@ -57,7 +57,7 @@ public sealed class AutoRun
 public sealed class Delegator
 {
     private readonly Func<AppSettings> _settings;
-    private readonly IReviewRunner _runner;
+    private readonly Func<string, IReviewRunner> _runnerFor;
     private readonly Dictionary<string, DelegationJob> _current = [];
     private readonly Dictionary<string, DelegationJob> _latest = [];
     private readonly Dictionary<string, string> _reviewedHash = [];
@@ -65,13 +65,17 @@ public sealed class Delegator
     private readonly Dictionary<string, StopReason> _stopped = [];
     private readonly Dictionary<string, CancellationTokenSource> _pendingStart = [];
 
-    public Delegator(Func<AppSettings> settings, IReviewRunner runner)
+    /// <param name="runnerFor">설정의 리뷰어 이름(codex · agy · both)으로 실행기를 고른다. 맡길 때마다 다시 묻는다.</param>
+    public Delegator(Func<AppSettings> settings, Func<string, IReviewRunner> runnerFor)
     {
         _settings = settings;
-        _runner = runner;
+        _runnerFor = runnerFor;
     }
 
-    public IReviewRunner Runner => _runner;
+    public Delegator(Func<AppSettings> settings, IReviewRunner runner) : this(settings, _ => runner) { }
+
+    /// <summary>지금 설정에서 고른 리뷰어.</summary>
+    public IReviewRunner Runner => _runnerFor(Options.Reviewer);
 
     /// <summary>리뷰가 끝났다(성공이든 실패든). 알림 · 결과 창은 받는 쪽이 정한다.</summary>
     public event Action<Session, DelegationJob>? Finished;
@@ -125,13 +129,14 @@ public sealed class Delegator
     /// <summary>리뷰를 시작한다. 이미 돌고 있으면 false.</summary>
     public bool Start(Session session, Preparation prep, DelegateMode mode, string? extraInstructions = null)
     {
-        if (_current.ContainsKey(session.Id) || !prep.HasChanges || !_runner.Available) return false;
+        var runner = Runner;
+        if (_current.ContainsKey(session.Id) || !prep.HasChanges || !runner.Available) return false;
         _auto.TryGetValue(session.Id, out var auto);
         var job = new DelegationJob
         {
             SessionId = session.Id,
-            Runner = _runner.Kind,
-            RunnerName = _runner.DisplayName,
+            Runner = runner.Kind,
+            RunnerName = runner.DisplayName,
             DiffHash = prep.DiffHash,
             Files = prep.Files,
             Mode = mode,
@@ -149,17 +154,17 @@ public sealed class Delegator
         var options = Options;
         var prompt = DelegatePolicy.BuildPrompt(prep.Diff, extraInstructions ?? options.ExtraInstructions, prep.Truncated);
         AppLog.Info($"맡기기 시작 {session.Id} {job.Id} {mode} 회차 {job.Round} 파일 {prep.Files} diff {prep.Diff.Length}자");
-        _ = RunAsync(session, job, new ReviewRequest(job.Id, session.WorkingDirectory, prompt, TimeSpan.FromMinutes(options.ReviewTimeoutMinutes)));
+        _ = RunAsync(session, job, runner, new ReviewRequest(job.Id, session.WorkingDirectory, prompt, TimeSpan.FromMinutes(options.ReviewTimeoutMinutes)));
         Changed?.Invoke();
         return true;
     }
 
-    private async Task RunAsync(Session session, DelegationJob job, ReviewRequest request)
+    private async Task RunAsync(Session session, DelegationJob job, IReviewRunner runner, ReviewRequest request)
     {
         ReviewOutcome outcome;
         try
         {
-            outcome = await _runner.RunAsync(request, job.Cancel.Token);
+            outcome = await runner.RunAsync(request, job.Cancel.Token);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
@@ -261,7 +266,7 @@ public sealed class Delegator
         if (!await WaitQuietAsync(session, TimeSpan.FromSeconds(options.StartDelaySeconds))) return;
         var p = await PrepareAsync(session);
         var mode = DelegatePolicy.Effective(options.Mode, session.Record.DelegateMode, p.Allowed?.MaxMode);
-        var allowed = p.Allowed is not null && p.Secrets.Count == 0 && _runner.Available;
+        var allowed = p.Allowed is not null && p.Secrets.Count == 0 && Runner.Available;
         if (!DelegatePolicy.ShouldAutoStart(mode, true, p.DiffHash, _reviewedHash.GetValueOrDefault(session.Id), _current.ContainsKey(session.Id), allowed))
         {
             if (mode >= DelegateMode.Semi && p.HasChanges && p.Secrets.Count > 0)

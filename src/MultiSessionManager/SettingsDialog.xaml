@@ -67,7 +67,15 @@
         </StackPanel>
         <TextBlock x:Name="DelegateModeHint" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
         <StackPanel x:Name="DelegateDetails">
-            <TextBlock x:Name="ReviewerInfo" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" />
+            <Grid Margin="0,8,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="200" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{l:T dset.reviewerPick}" VerticalAlignment="Center" />
+                <ComboBox x:Name="ReviewerBox" Grid.Column="1" Margin="0,2" SelectionChanged="OnReviewerChanged" AutomationProperties.Name="{l:T dset.reviewerPick}" />
+            </Grid>
+            <TextBlock x:Name="ReviewerInfo" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" />
             <Grid Margin="0,8,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />

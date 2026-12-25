@@ -77,9 +77,13 @@ public partial class SettingsDialog : Window
             Delegation.DelegateMode.Semi => DelegateSemi,
             _ => DelegateManual,
         }).IsChecked = true;
-        var codex = AgentProcess.Locate("codex", _settings.CodexPath);
-        ReviewerInfo.Text = codex is null ? Loc.T("dset.reviewerMissing") : Loc.F("dset.reviewer", codex);
-        ReviewerInfo.Foreground = (Brush)FindResource(codex is null ? "NeedsInputBrush" : "SubtleTextBrush");
+        foreach (var name in Delegation.Reviewers.All) ReviewerBox.Items.Add(name switch
+        {
+            Delegation.Reviewers.Agy => Loc.T("dset.reviewer.agy"),
+            Delegation.Reviewers.Both => Loc.T("dset.reviewer.both"),
+            _ => Loc.T("dset.reviewer.codex"),
+        });
+        ReviewerBox.SelectedIndex = Math.Max(0, Array.IndexOf(Delegation.Reviewers.All, Delegation.Reviewers.Normalize(o.Reviewer)));
         ReviewTimeoutBox.Text = o.ReviewTimeoutMinutes.ToString();
         foreach (var name in SeverityNames) MinSeverityBox.Items.Add(name switch { "high" => Loc.T("dset.severity.high"), "low" => Loc.T("dset.severity.low"), _ => Loc.T("dset.severity.medium") });
         MinSeverityBox.SelectedIndex = Array.IndexOf(SeverityNames, o.MinSeverity) is var i and >= 0 ? i : 1;
@@ -164,6 +168,24 @@ public partial class SettingsDialog : Window
         return ok;
     }
 
+    // 고른 리뷰어마다 실행 파일을 찾았는지 보인다. 못 찾은 것이 있으면 강조한다.
+    private void OnReviewerChanged(object sender, SelectionChangedEventArgs e)
+    {
+        var name = Delegation.Reviewers.All[Math.Max(0, ReviewerBox.SelectedIndex)];
+        var lines = new List<string>();
+        var missing = false;
+        void Add(string display, string? path)
+        {
+            missing |= path is null;
+            lines.Add(path is null ? Loc.F("dset.reviewerMissing", display) : Loc.F("dset.reviewer", display, path));
+        }
+        if (name != Delegation.Reviewers.Agy) Add("Codex", AgentProcess.Locate("codex", _settings.CodexPath));
+        if (name != Delegation.Reviewers.Codex) Add("agy", Agents.AgyAdapter.Locate(_settings.AgyPath));
+        if (name == Delegation.Reviewers.Both) lines.Add(Loc.T("dset.reviewerBoth"));
+        ReviewerInfo.Text = string.Join("\n", lines);
+        ReviewerInfo.Foreground = (Brush)FindResource(missing ? "NeedsInputBrush" : "SubtleTextBrush");
+    }
+
     private bool ReadDelegate(out Delegation.DelegateOptions options)
     {
         options = new Delegation.DelegateOptions();
@@ -171,6 +193,7 @@ public partial class SettingsDialog : Window
             || !TryInt(StartDelayBox, 0, 60, out var delay) || !TryInt(AutoTimeBox, 5, 240, out var limit))
             return false;
         options.Mode = DelegateOff.IsChecked == true ? "off" : DelegateSemi.IsChecked == true ? "semi" : "manual";
+        options.Reviewer = Delegation.Reviewers.All[Math.Max(0, ReviewerBox.SelectedIndex)];
         options.ReviewTimeoutMinutes = timeout;
         options.MinSeverity = SeverityNames[Math.Max(0, MinSeverityBox.SelectedIndex)];
         options.MaxReturnChars = chars;

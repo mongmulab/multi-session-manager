@@ -27,7 +27,7 @@ public sealed class DelegateOptions
     /// <summary>전역 기본 수준(off · manual · semi). 자동은 여기서 고르지 않고 세션마다 켠다.</summary>
     public string Mode { get; set; } = "manual";
 
-    /// <summary>리뷰를 맡을 CLI. 지금은 codex 만 있다.</summary>
+    /// <summary>리뷰를 맡을 CLI: codex · agy · both(둘 다 함께 돌려 지적을 합친다).</summary>
     public string Reviewer { get; set; } = "codex";
 
     /// <summary>리뷰 한 번의 시간 상한(분). 넘으면 끝내고 실패로 남긴다.</summary>
@@ -74,7 +74,7 @@ public sealed class DelegateOptions
     public void Normalize()
     {
         Mode = DelegatePolicy.Name(DelegatePolicy.Parse(Mode) is DelegateMode.Auto ? DelegateMode.Semi : DelegatePolicy.Parse(Mode));
-        Reviewer = "codex";
+        Reviewer = Reviewers.Normalize(Reviewer);
         ReviewTimeoutMinutes = Math.Clamp(ReviewTimeoutMinutes, 1, 60);
         MaxReturnChars = Math.Clamp(MaxReturnChars, 1000, 30000);
         MinSeverity = DelegatePolicy.ParseSeverity(MinSeverity) is var s ? DelegatePolicy.SeverityName(s) : "medium";

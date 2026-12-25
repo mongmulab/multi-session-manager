@@ -11,7 +11,7 @@ public partial class ReviewResultDialog : Window
 {
     public enum Choice { None, Return, Discard }
 
-    public sealed class Row(Finding finding, bool selected)
+    public sealed class Row(Finding finding, bool selected, bool showReviewer = false)
     {
         public Finding Finding { get; } = finding;
         public bool Selected { get; set; } = selected;
@@ -22,7 +22,8 @@ public partial class ReviewResultDialog : Window
             Severity.Medium => "NeedsInputBrush",
             _ => "SubtleTextBrush",
         });
-        public string Where => Finding.File.Length == 0 ? " " : Finding.Line > 0 ? $" {Finding.File}:{Finding.Line} " : $" {Finding.File} ";
+        public string Where => (showReviewer && Finding.Reviewer is { Length: > 0 } who ? $" ({who})" : "")
+            + (Finding.File.Length == 0 ? " " : Finding.Line > 0 ? $" {Finding.File}:{Finding.Line} " : $" {Finding.File} ");
         public string Title => Finding.Title;
         public string Detail => Finding.Detail;
     }
@@ -45,7 +46,8 @@ public partial class ReviewResultDialog : Window
         _canReturn = canReturn;
         Heading.Text = Loc.F("review.heading", job.RunnerName, sessionTitle);
         var findings = job.Result?.Findings ?? [];
-        _rows = findings.Select(f => new Row(f, f.Severity >= min)).ToList();
+        var several = DelegatePolicy.ManyReviewers(findings);
+        _rows = findings.Select(f => new Row(f, f.Severity >= min, several)).ToList();
         FindingList.ItemsSource = _rows;
         if (job.Result is { } r)
             SummaryText.Text = (r.Summary.Length > 0 ? r.Summary + " " : "") + Loc.F("review.count", findings.Count, _rows.Count(x => x.Selected));

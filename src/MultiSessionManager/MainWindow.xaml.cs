@@ -117,8 +117,8 @@ public partial class MainWindow : Window
             try
             {
                 _delegateJob = new Pty.ProcessJob();
-                var codex = Agents.AgentProcess.Locate("codex", App.Settings.CodexPath);
-                _delegator = new Delegation.Delegator(() => App.Settings, new Delegation.CodexReviewRunner(codex, _delegateJob));
+                var job = _delegateJob;
+                _delegator = new Delegation.Delegator(() => App.Settings, name => Delegation.Reviewers.Create(name, App.Settings, job));
                 _delegator.Finished += OnDelegateFinished;
                 _delegator.AutoStopped += OnAutoStopped;
                 _delegator.ConfirmReturn += (s, job) => _ = ShowReviewResultAsync(s, job, fromAuto: true);
