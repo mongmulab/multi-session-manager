@@ -162,6 +162,52 @@ public static class GitDiff
         return r.Output.Length == 0 ? [new Line(LineKind.Note, "")] : Classify(r.Output);
     }
 
+    /// <summary>
+    /// 기준 대비 전체 변경을 unified diff 한 덩어리로 만든다(맡기기에서 리뷰어에게 보낸다).
+    /// 새 파일은 내용 전체를 추가로 붙이고, 이진 파일은 이름만 적는다. 상한을 넘으면 자르고 truncated 를 켠다.
+    /// </summary>
+    public static (string Text, int Files, bool Truncated, string? Error) UnifiedText(string root, Baseline? baseline, int maxChars = MaxChars)
+    {
+        var (changes, error) = Changes(root, baseline);
+        if (error is not null) return ("", 0, false, error);
+        if (changes.Count == 0) return ("", 0, false, null);
+        var sb = new StringBuilder();
+        var tracked = changes.Where(c => !c.Untracked).ToList();
+        if (tracked.Count > 0)
+        {
+            var args = new List<string> { "-c", "core.quotepath=false", "diff", "--no-color", "--no-ext-diff", "--no-renames", baseline?.Rev ?? "HEAD", "--" };
+            args.AddRange(tracked.Select(c => c.Path));
+            var r = GitCli.Run(root, TimeSpan.FromSeconds(60), [.. args]);
+            if (!r.Ok) return ("", 0, false, r.FirstErrorLine);
+            sb.Append(r.Output);
+        }
+        foreach (var u in changes.Where(c => c.Untracked))
+        {
+            if (sb.Length > maxChars) break;
+            var path = u.Path.Replace('\\', '/');
+            var lines = NewFile(root, u.Path);
+            sb.Append("diff --git a/").Append(path).Append(" b/").Append(path).Append('\n');
+            sb.Append("new file\n--- /dev/null\n+++ b/").Append(path).Append('\n');
+            if (lines is [{ Kind: LineKind.Note, Text: "binary" }]) { sb.Append("Binary file\n"); continue; }
+            var added = lines.Where(l => l.Kind == LineKind.Added).ToList();
+            sb.Append("@@ -0,0 +1,").Append(added.Count).Append(" @@\n");
+            foreach (var l in added) sb.Append(l.Text).Append('\n');
+        }
+        var text = sb.ToString();
+        var truncated = text.Length > maxChars;
+        if (truncated) text = text[..maxChars];
+        return (text, changes.Count, truncated, null);
+    }
+
+    /// <summary>원본 저장소의 맨 위 폴더. worktree 안이어도 원본을 돌려준다. 저장소가 아니면 null.</summary>
+    public static string? MainRepository(string directory)
+    {
+        if (!Directory.Exists(directory)) return null;
+        var r = GitCli.Run(directory, TimeSpan.FromSeconds(5), "rev-parse", "--path-format=absolute", "--git-common-dir");
+        if (!r.Ok || r.Output.Trim().Length == 0) return null;
+        return Delegation.DelegatePolicy.RepoKeyFromCommonDir(r.Output.Trim());
+    }
+
     public static IReadOnlyList<Line> Classify(string diff)
     {
         var truncated = diff.Length > MaxChars;

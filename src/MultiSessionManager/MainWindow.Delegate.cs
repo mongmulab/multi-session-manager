@@ -1,0 +1,203 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using MultiSessionManager.Delegation;
+using MultiSessionManager.Localization;
+using MultiSessionManager.Sessions;
+
+namespace MultiSessionManager;
+
+/// <summary>다른 에이전트에게 리뷰 맡기기: 세션 메뉴 · 결과 창 · 상태줄 · 알림.</summary>
+public partial class MainWindow
+{
+    private bool DelegateEnabled => _delegator is not null && DelegatePolicy.Parse(App.Settings.Delegate.Mode) != DelegateMode.Off;
+
+    private void UpdateDelegateMenu(ContextMenu menu, bool inRepo)
+    {
+        var session = Selected;
+        var show = DelegateEnabled && session is not null && inRepo;
+        foreach (var item in menu.Items.OfType<MenuItem>())
+        {
+            switch (item.Tag as string)
+            {
+                case "delegate":
+                    item.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+                    item.IsEnabled = show && session!.IsRunning && !_delegator!.IsRunning(session) && _delegator.Runner.Available;
+                    item.Header = _delegator?.Runner.Available == false ? Loc.T("delegate.menuNoRunner") : Loc.T("delegate.menu");
+                    break;
+                case "delegateResult":
+                    item.Visibility = show && _delegator!.Latest(session!) is not null ? Visibility.Visible : Visibility.Collapsed;
+                    break;
+                case "delegateCancel":
+                    item.Visibility = show && (_delegator!.IsRunning(session!) || _delegator.IsAuto(session!)) ? Visibility.Visible : Visibility.Collapsed;
+                    break;
+                case "delegateMode":
+                    item.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+                    if (session is null) break;
+                    var current = session.Record.DelegateMode ?? "";
+                    foreach (var sub in item.Items.OfType<MenuItem>())
+                        sub.IsChecked = string.Equals(sub.Tag as string, current, StringComparison.Ordinal);
+                    break;
+            }
+        }
+    }
+
+    private void OnDelegate(object? sender, RoutedEventArgs? e)
+    {
+        if (Selected is { } session) _ = DelegateAsync(session);
+    }
+
+    /// <summary>수동 맡기기: 변경분을 모으고, 확인 창에서 허락받은 뒤 시작한다.</summary>
+    private async Task DelegateAsync(Session session)
+    {
+        if (_delegator is null || _delegator.IsRunning(session)) return;
+        SetStatus(Loc.T("delegate.preparing"));
+        var prep = await _delegator.PrepareAsync(session);
+        if (prep.Error is not null)
+        {
+            SetStatus(prep.Error == "not-git" ? Loc.T("worktree.notRepo") : Loc.F("delegate.prepareFailed", prep.Error));
+            return;
+        }
+        if (!prep.HasChanges)
+        {
+            SetStatus(Loc.T("delegate.noChanges"));
+            return;
+        }
+        var options = App.Settings.Delegate;
+        var dialog = new DelegateDialog(session.Title, _delegator.Runner.DisplayName, prep, options.ExtraInstructions) { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+        if (dialog.AllowedNow && prep.RepoKey is { } key)
+        {
+            var repo = new DelegateRepo { Path = key, MaxMode = "auto" };
+            options.Repos.Add(repo);
+            SaveSettings();
+            prep = prep with { Allowed = repo };
+            AppLog.Info($"외부 전송 허락 {key}");
+        }
+        // 메뉴에서 직접 맡긴 것은 수준과 상관없이 수동 작업이다(결과는 사용자가 돌려보낸다).
+        if (!_delegator.Start(session, prep, DelegateMode.Manual, dialog.ExtraInstructions)) return;
+        SetStatus(Loc.F("delegate.started", _delegator.Runner.DisplayName, session.Title));
+    }
+
+    private void OnDelegateResult(object? sender, RoutedEventArgs? e)
+    {
+        if (Selected is { } session && _delegator?.Latest(session) is { } job) _ = ShowReviewResultAsync(session, job, fromAuto: false);
+    }
+
+    private void OnDelegateBadgeClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: Session session }) return;
+        SessionList.SelectedItem = session;
+        if (_delegator?.Latest(session) is { } job && !_delegator.IsRunning(session)) _ = ShowReviewResultAsync(session, job, fromAuto: false);
+        e.Handled = true;
+    }
+
+    private void OnDelegateCancel(object? sender, RoutedEventArgs? e)
+    {
+        if (Selected is { } session) _delegator?.Cancel(session);
+    }
+
+    private void OnDelegateMode(object sender, RoutedEventArgs e)
+    {
+        if (Selected is not { } session || sender is not MenuItem { Tag: string tag }) return;
+        var value = tag.Length == 0 ? null : tag;
+        if (value == "auto")
+        {
+            var o = App.Settings.Delegate;
+            if (!ConfirmDialog.Ask(this, Loc.T("delegate.autoTitle"), Loc.F("delegate.autoHeading", session.Title),
+                    Loc.F("delegate.autoBody", o.AutoMaxRounds, o.AutoTimeLimitMinutes), Loc.T("delegate.autoOk")))
+                return;
+        }
+        if (value != "auto" && _delegator?.IsAuto(session) == true) _delegator.StopAuto(session, StopReason.UserStopped);
+        session.Record.DelegateMode = value;
+        _manager!.Save();
+        var effective = _delegator?.ModeFor(session, DelegatePolicy.FindRepo(App.Settings.Delegate.Repos, session.RepoRoot is { } r ? Git.GitDiff.MainRepository(r) : null)?.Path);
+        SetStatus(Loc.F("delegate.modeSet", session.Title, Delegator.ModeLabel(value))
+                  + (effective is { } eff && value is not null && eff < DelegatePolicy.Parse(value) ? " " + Loc.F("delegate.modeCapped", Delegator.ModeLabel(DelegatePolicy.Name(eff))) : ""));
+        _delegator?.UpdateBadge(session);
+    }
+
+    private void OnDelegateStopAll(object sender, RoutedEventArgs e)
+    {
+        if (_delegator is null || _manager is null) return;
+        _delegator.StopAll(_manager.Sessions.ToList());
+        _manager.Save();
+        SetStatus(Loc.T("delegate.stoppedAll"));
+    }
+
+    private void UpdateDelegateStatus()
+    {
+        if (_delegator is null) return;
+        var running = _delegator.RunningCount;
+        var auto = _delegator.AutoCount;
+        DelegateStatus.Visibility = running + auto > 0 ? Visibility.Visible : Visibility.Collapsed;
+        DelegateStatus.Content = Loc.F("delegate.status", running, auto);
+    }
+
+    private void OnDelegateFinished(Session session, DelegationJob job)
+    {
+        if (job.Mode == DelegateMode.Auto && job.Result is not null) return; // 자동 반복 중에는 멈출 때만 알린다.
+        var min = DelegatePolicy.ParseSeverity(App.Settings.Delegate.MinSeverity);
+        var body = job.Result is { } r
+            ? Loc.F("delegate.notifyDone", job.RunnerName, r.Findings.Count, DelegatePolicy.AtLeast(r.Findings, min).Count)
+            : Loc.F("delegate.notifyFailed", job.RunnerName, job.Error ?? "");
+        SetStatus($"{session.Title}: {body}");
+        if (!IsLooking)
+        {
+            _tray?.Notify(session.Title, body, session.Id);
+            session.NeedsAttention = true;
+            return;
+        }
+        // 직접 맡긴 리뷰는 보고 있으면 결과 창을 바로 연다.
+        if (job.Mode == DelegateMode.Manual && Layout.FocusedSessionId == session.Id && !OwnedWindows.OfType<Window>().Any(w => w.IsActive && w is not ReviewResultDialog))
+            _ = ShowReviewResultAsync(session, job, fromAuto: false);
+    }
+
+    private void OnAutoStopped(Session session, StopReason reason)
+    {
+        var text = Loc.F("delegate.autoStopped", Delegator.ReasonText(reason));
+        SetStatus($"{session.Title}: {text}");
+        if (reason == StopReason.UserStopped) return;
+        if (!IsLooking) _tray?.Notify(session.Title, text, session.Id);
+        else if (reason is not StopReason.NoFindings) session.NeedsAttention = !IsWatching(session);
+    }
+
+    private async Task ShowReviewResultAsync(Session session, DelegationJob job, bool fromAuto)
+    {
+        if (_delegator is null) return;
+        if (OwnedWindows.OfType<ReviewResultDialog>().Any()) return;
+        if (fromAuto && !IsLooking)
+        {
+            // 보고 있지 않으면 창을 띄우지 않고 알린다. 사용자가 목록의 표시를 눌러 연다.
+            _tray?.Notify(session.Title, Loc.T("delegate.notifyConfirm"), session.Id);
+            _delegator.StopAuto(session, StopReason.NeedsConfirm);
+            return;
+        }
+        var options = App.Settings.Delegate;
+        var dialog = new ReviewResultDialog(session.Title, job, DelegatePolicy.ParseSeverity(options.MinSeverity), options.MaxReturnChars,
+            () => Delegator.CanReturn(session)) { Owner = this };
+        dialog.ShowDialog();
+        switch (dialog.Chosen)
+        {
+            case ReviewResultDialog.Choice.Return:
+                if (await _delegator.ReturnAsync(session, job, dialog.Picked, dialog.ReturnText))
+                {
+                    SetStatus(Loc.F("delegate.returned", session.Title));
+                    GoTo(session);
+                }
+                else
+                {
+                    SetStatus(Loc.T("review.cannotReturn"));
+                    if (fromAuto) _delegator.StopAuto(session, StopReason.NeedsConfirm);
+                }
+                break;
+            case ReviewResultDialog.Choice.Discard:
+                _delegator.Discard(session, job);
+                if (fromAuto) _delegator.StopAuto(session, StopReason.UserStopped);
+                break;
+            default:
+                if (fromAuto) _delegator.StopAuto(session, StopReason.NeedsConfirm);
+                break;
+        }
+    }
+}

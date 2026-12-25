@@ -38,6 +38,7 @@ public partial class SettingsDialog : Window
         NotifyBox.IsChecked = settings.Notify;
         NotifyDoneBox.IsChecked = settings.NotifyDone;
         UpdateNotifyRows();
+        LoadDelegate(settings.Delegate);
         AgyPluginHint.Text = Loc.F("agyPlugin.hint", Agents.AgyPlugin.DefaultDirectory());
         _presets = settings.Presets.ToList();
         ShowPresets();
@@ -60,6 +61,131 @@ public partial class SettingsDialog : Window
     private void UpdateNotifyRows() => NotifyDoneBox.IsEnabled = NotifyBox.IsChecked == true;
 
     private void OnNotifyChanged(object sender, RoutedEventArgs e) => UpdateNotifyRows();
+
+    // ── 다른 에이전트에게 맡기기 ──
+
+    private readonly List<Delegation.DelegateRepo> _repos = [];
+
+    private static readonly string[] SeverityNames = ["high", "medium", "low"];
+    private static readonly string[] RepoModeNames = ["manual", "semi", "auto"];
+
+    private void LoadDelegate(Delegation.DelegateOptions o)
+    {
+        (Delegation.DelegatePolicy.Parse(o.Mode) switch
+        {
+            Delegation.DelegateMode.Off => DelegateOff,
+            Delegation.DelegateMode.Semi => DelegateSemi,
+            _ => DelegateManual,
+        }).IsChecked = true;
+        var codex = AgentProcess.Locate("codex", _settings.CodexPath);
+        ReviewerInfo.Text = codex is null ? Loc.T("dset.reviewerMissing") : Loc.F("dset.reviewer", codex);
+        ReviewerInfo.Foreground = (Brush)FindResource(codex is null ? "NeedsInputBrush" : "SubtleTextBrush");
+        ReviewTimeoutBox.Text = o.ReviewTimeoutMinutes.ToString();
+        foreach (var name in SeverityNames) MinSeverityBox.Items.Add(name switch { "high" => Loc.T("dset.severity.high"), "low" => Loc.T("dset.severity.low"), _ => Loc.T("dset.severity.medium") });
+        MinSeverityBox.SelectedIndex = Array.IndexOf(SeverityNames, o.MinSeverity) is var i and >= 0 ? i : 1;
+        MaxCharsBox.Text = o.MaxReturnChars.ToString();
+        StartDelayBox.Text = o.StartDelaySeconds.ToString();
+        DelegateExtraBox.Text = o.ExtraInstructions;
+        for (var n = 1; n <= Delegation.DelegateOptions.MaxRoundsLimit; n++) MaxRoundsBox.Items.Add(Loc.F("dset.rounds", n));
+        MaxRoundsBox.SelectedIndex = Math.Clamp(o.AutoMaxRounds, 1, Delegation.DelegateOptions.MaxRoundsLimit) - 1;
+        AutoTimeBox.Text = o.AutoTimeLimitMinutes.ToString();
+        StopRepeatBox.IsChecked = o.AutoStopOnRepeat;
+        StopFailureBox.IsChecked = o.AutoStopOnFailure;
+        StopInputBox.IsChecked = o.AutoStopOnInput;
+        ConfirmReturnBox.IsChecked = o.AutoConfirmReturn;
+        _repos.AddRange(o.Repos.Select(r => new Delegation.DelegateRepo { Path = r.Path, MaxMode = r.MaxMode }));
+        ShowRepos();
+        UpdateDelegateRows();
+    }
+
+    private void OnDelegateModeChanged(object sender, RoutedEventArgs e) => UpdateDelegateRows();
+
+    private void UpdateDelegateRows()
+    {
+        if (DelegateDetails is null) return; // InitializeComponent 중
+        DelegateDetails.IsEnabled = DelegateOff.IsChecked != true;
+        DelegateModeHint.Text = Loc.T(DelegateOff.IsChecked == true ? "dset.modeOffHint" : DelegateSemi.IsChecked == true ? "dset.modeSemiHint" : "dset.modeManualHint");
+    }
+
+    private void ShowRepos()
+    {
+        RepoRows.Children.Clear();
+        if (_repos.Count == 0)
+        {
+            RepoRows.Children.Add(new TextBlock { Text = Loc.T("dset.reposEmpty"), Foreground = (Brush)FindResource("SubtleTextBrush"), FontSize = 11 });
+            return;
+        }
+        foreach (var repo in _repos)
+        {
+            var remove = new Button { Content = Loc.T("settings.presetRemove"), MinWidth = 60, Margin = new Thickness(8, 0, 0, 0) };
+            System.Windows.Automation.AutomationProperties.SetName(remove, $"{Loc.T("settings.presetRemove")} {repo.Path}");
+            remove.Click += (_, _) =>
+            {
+                _repos.Remove(repo);
+                ShowRepos();
+            };
+            var mode = new ComboBox { Width = 96, Margin = new Thickness(8, 0, 0, 0) };
+            System.Windows.Automation.AutomationProperties.SetName(mode, $"{Loc.T("dset.repoMax")} {repo.Path}");
+            foreach (var name in RepoModeNames) mode.Items.Add(Delegation.Delegator.ModeLabel(name));
+            mode.SelectedIndex = Math.Max(0, Array.IndexOf(RepoModeNames, repo.MaxMode));
+            mode.SelectionChanged += (_, _) => repo.MaxMode = RepoModeNames[Math.Max(0, mode.SelectedIndex)];
+            mode.ToolTip = Loc.T("dset.repoMax");
+            DockPanel.SetDock(remove, Dock.Right);
+            DockPanel.SetDock(mode, Dock.Right);
+            var row = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+            row.Children.Add(remove);
+            row.Children.Add(mode);
+            row.Children.Add(new TextBlock { Text = repo.Path, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, ToolTip = repo.Path });
+            RepoRows.Children.Add(row);
+        }
+    }
+
+    private void OnAddRepo(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog { Title = Loc.T("dset.addRepo") };
+        if (dialog.ShowDialog(this) != true) return;
+        var key = Git.GitDiff.MainRepository(dialog.FolderName);
+        RepoError.Visibility = key is null ? Visibility.Visible : Visibility.Collapsed;
+        if (key is null)
+        {
+            RepoError.Text = Loc.T("worktree.notRepo");
+            return;
+        }
+        if (Delegation.DelegatePolicy.FindRepo(_repos, key) is null)
+            _repos.Add(new Delegation.DelegateRepo { Path = key, MaxMode = "auto" });
+        ShowRepos();
+    }
+
+    private static bool TryInt(TextBox box, int min, int max, out int value)
+    {
+        var ok = int.TryParse(box.Text.Trim(), out value) && value >= min && value <= max;
+        if (ok) box.ClearValue(Control.BorderBrushProperty); else box.BorderBrush = Brushes.IndianRed;
+        if (!ok) box.Focus();
+        return ok;
+    }
+
+    private bool ReadDelegate(out Delegation.DelegateOptions options)
+    {
+        options = new Delegation.DelegateOptions();
+        if (!TryInt(ReviewTimeoutBox, 1, 60, out var timeout) || !TryInt(MaxCharsBox, 1000, 30000, out var chars)
+            || !TryInt(StartDelayBox, 0, 60, out var delay) || !TryInt(AutoTimeBox, 5, 240, out var limit))
+            return false;
+        options.Mode = DelegateOff.IsChecked == true ? "off" : DelegateSemi.IsChecked == true ? "semi" : "manual";
+        options.ReviewTimeoutMinutes = timeout;
+        options.MinSeverity = SeverityNames[Math.Max(0, MinSeverityBox.SelectedIndex)];
+        options.MaxReturnChars = chars;
+        options.StartDelaySeconds = delay;
+        options.ExtraInstructions = DelegateExtraBox.Text.Trim();
+        options.AutoMaxRounds = MaxRoundsBox.SelectedIndex + 1;
+        options.AutoTimeLimitMinutes = limit;
+        options.AutoStopOnRepeat = StopRepeatBox.IsChecked == true;
+        options.AutoStopOnFailure = StopFailureBox.IsChecked == true;
+        options.AutoStopOnInput = StopInputBox.IsChecked == true;
+        options.AutoConfirmReturn = ConfirmReturnBox.IsChecked == true;
+        options.Repos = _repos.ToList();
+        options.Normalize();
+        return true;
+    }
 
     private void AddPathRow(string kind, string name, string? value)
     {
@@ -195,6 +321,8 @@ public partial class SettingsDialog : Window
             VaultPathBox.Focus();
             return;
         }
+        if (!ReadDelegate(out var delegateOptions)) return;
+        _settings.Delegate = delegateOptions;
         _settings.Presets = _presets;
         _settings.CheckForUpdates = UpdateBox.IsChecked == true;
         _settings.AgyPlugin = AgyPluginBox.IsChecked == true;

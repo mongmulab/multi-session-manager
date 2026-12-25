@@ -119,6 +119,7 @@ A single-file build: `dotnet publish src/MultiSessionManager -p:PublishProfile=w
 | Insert a file path | Drag files from Explorer onto a terminal pane. Paths with spaces are quoted |
 | Usage | Turn on **Usage** in settings to show each CLI's limits (5-hour and weekly) at the bottom. Hover to see when they reset |
 | Tray | Minimizing hides the window to the notification area. Click the icon to bring it back; right-click to jump to a session or quit. An orange dot means a session is waiting for you |
+| Ask for review | From the session menu, **Ask another agent to review** has Codex review this session's changes read-only. Pick findings in the result window and send them back to the session. Settings can make it semi-auto (review after each turn), and each session can run an auto loop (review → fix → review again). Limits and stop rules live under **Ask another agent to review** in settings |
 | Notifications | When you aren't looking, a Windows notification tells you a session finished, needs approval, or hit an error. Click it to go to that session. Turn them off, or only the "finished" ones, under **Tray and notifications** in settings |
 | Split the screen | **1 / 2 / 4 panes** or `Ctrl+Alt+1` · `2` · `4` |
 | Settings | Gear button → **Settings…** or `Ctrl+,` |

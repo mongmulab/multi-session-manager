@@ -55,6 +55,9 @@ public partial class MainWindow : Window
     private WindowState _restoreState = WindowState.Normal;
     // Claude 가 권한 확인 직전에 알려 온 도구 이름. 알림 본문에 쓰고 지운다.
     private readonly Dictionary<string, string> _details = [];
+    // 다른 에이전트에게 리뷰 맡기기. CLI 가 하나도 없으면 null.
+    private readonly Delegation.Delegator? _delegator;
+    private readonly Pty.ProcessJob? _delegateJob;
 
     public MainWindow()
     {
@@ -105,6 +108,26 @@ public partial class MainWindow : Window
             _storeSource = storeSource;
             _manager = new SessionManager(new SessionStore(storeFile), router);
             _manager.Load();
+            // 자동 반복은 앱을 다시 켜면 잇지 않는다. 세션 수준을 반자동으로 내려 둔다.
+            if (_manager.Sessions.Any(s => s.Record.DelegateMode == "auto"))
+            {
+                foreach (var s in _manager.Sessions.Where(s => s.Record.DelegateMode == "auto")) s.Record.DelegateMode = "semi";
+                _manager.Save();
+            }
+            try
+            {
+                _delegateJob = new Pty.ProcessJob();
+                var codex = Agents.AgentProcess.Locate("codex", App.Settings.CodexPath);
+                _delegator = new Delegation.Delegator(() => App.Settings, new Delegation.CodexReviewRunner(codex, _delegateJob));
+                _delegator.Finished += OnDelegateFinished;
+                _delegator.AutoStopped += OnAutoStopped;
+                _delegator.ConfirmReturn += (s, job) => _ = ShowReviewResultAsync(s, job, fromAuto: true);
+                _delegator.Changed += UpdateDelegateStatus;
+            }
+            catch (System.ComponentModel.Win32Exception ex)
+            {
+                AppLog.Error("맡기기 준비 실패", ex);
+            }
             WireBridge();
             foreach (var session in _manager.Sessions)
             {
@@ -287,6 +310,7 @@ public partial class MainWindow : Window
     {
         session.Output += (s, text) => _bridge.QueueOutput(s.Id, text);
         session.ActivityHint += (s, activity) => Dispatcher.BeginInvoke(() => OnHook(s.Id, activity));
+        session.UserTyped += s => _delegator?.OnUserInput(s);
         session.Exited += (s, code) => Dispatcher.BeginInvoke(async () =>
         {
             _bridge.ShowExit(s.Id, Loc.F("main.exited", code));
@@ -381,6 +405,10 @@ public partial class MainWindow : Window
             AppLog.Info($"Windows 알림 {session.Id} {notice}");
             _tray.Notify(session.Title, TrayNotice.Body(notice, detail), session.Id);
         }
+        // 턴이 끝났다: 작업 중이던 세션에 Stop(Claude) · 턴 끝 알림(Codex) · 오류가 왔다.
+        // Esc · Ctrl+C 로 끊은 턴은 앱이 상태만 바꾸고 이 길로 오지 않는다. 그래서 맡기기의 "정상 종료" 신호로 쓴다.
+        if (_delegator is not null && before == AgentActivity.Working && session.Activity is AgentActivity.Waiting or AgentActivity.Failed)
+            _ = _delegator.OnTurnEndedAsync(session, session.Activity == AgentActivity.Failed);
         // 턴이 끝나거나 확인을 기다리면 그 사이 바뀐 파일을 다시 센다.
         if (activity is AgentActivity.Waiting or AgentActivity.NeedsInput) _ = RefreshChangedAsync(session);
         // 지금 보고 있는 세션이 아니면 표시를 남긴다. 보는 순간 지운다.
@@ -694,6 +722,7 @@ public partial class MainWindow : Window
         var watch = System.Diagnostics.Stopwatch.StartNew();
         // "이 세션이 무엇을 바꿨나" 의 기준: CLI 가 일을 시작하기 전의 작업 트리.
         _ = CaptureBaselineAsync(session);
+        _delegator?.Forget(session);
         try
         {
             var resumed = await _manager!.StartAsync(session, cols, rows);
@@ -939,6 +968,7 @@ public partial class MainWindow : Window
                     Loc.T("main.closeBody"), Loc.T("close.name")))
                 return;
         }
+        _delegator?.Forget(session);
         _manager!.Remove(session);
         _bridge.Remove(session.Id);
         _sizes.Remove(session.Id);
@@ -1169,6 +1199,7 @@ public partial class MainWindow : Window
         var inRepo = Selected is { } s && Git.GitWorktree.RepositoryRoot(s.WorkingDirectory) is not null;
         foreach (var gitItem in menu.Items.OfType<MenuItem>().Where(m => "worktree".Equals(m.Tag) || "diff".Equals(m.Tag)))
             gitItem.Visibility = inRepo ? Visibility.Visible : Visibility.Collapsed;
+        UpdateDelegateMenu(menu, inRepo);
         var item = menu.Items.OfType<MenuItem>().FirstOrDefault(m => "vault".Equals(m.Tag));
         if (item is null) return;
         var on = Vault.VaultOptions.ParseMode(App.Settings.VaultMode) != Vault.VaultMode.Off && !string.IsNullOrWhiteSpace(App.Settings.VaultPath);

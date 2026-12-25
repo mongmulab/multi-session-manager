@@ -39,6 +39,9 @@ public sealed class AppSettings
     /// <summary>턴을 마쳤을 때도 알린다(세션이 많으면 잦을 수 있다).</summary>
     public bool NotifyDone { get; set; } = true;
 
+    /// <summary>다른 에이전트에게 리뷰 맡기기(수동 · 반자동 · 자동)와 외부 전송을 허락한 저장소.</summary>
+    public Delegation.DelegateOptions Delegate { get; set; } = new();
+
     /// <summary>플러그인을 넣을지 한 번 물었는지(agy 세션을 처음 만들 때).</summary>
     public bool AgyPluginAsked { get; set; }
 
@@ -99,6 +102,8 @@ public sealed class AppSettings
             if (!File.Exists(file)) return new AppSettings();
             var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(file)) ?? new AppSettings();
             settings.MigrateGemini();
+            settings.Delegate ??= new Delegation.DelegateOptions();
+            settings.Delegate.Normalize();
             return settings;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)

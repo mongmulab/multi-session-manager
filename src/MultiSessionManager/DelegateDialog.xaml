@@ -1,0 +1,61 @@
+<Window x:Class="MultiSessionManager.DelegateDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l="clr-namespace:MultiSessionManager.Localization"
+        Title="{l:T delegate.title}" Width="560" SizeToContent="Height" MaxHeight="820"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize" ShowInTaskbar="False"
+        Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource TextBrush}"
+        FontFamily="{StaticResource UiFont}" FontSize="13">
+    <!-- 보내기 전 확인: 무엇을(변경분) 누구에게(리뷰어) 보내는지, 보내도 되는지(외부 전송 허락 · 비밀값). -->
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel Margin="20,18,20,16">
+        <TextBlock x:Name="Heading" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap" />
+        <Grid Margin="0,12,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition />
+                <RowDefinition />
+                <RowDefinition />
+            </Grid.RowDefinitions>
+            <TextBlock Text="{l:T delegate.reviewer}" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,14,4" />
+            <TextBlock x:Name="ReviewerText" Grid.Column="1" TextWrapping="Wrap" Margin="0,0,0,4" />
+            <TextBlock Grid.Row="1" Text="{l:T delegate.repo}" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,14,4" />
+            <TextBlock x:Name="RepoText" Grid.Row="1" Grid.Column="1" TextWrapping="Wrap" Margin="0,0,0,4" />
+            <TextBlock Grid.Row="2" Text="{l:T delegate.change}" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,14,0" />
+            <TextBlock x:Name="ChangeText" Grid.Row="2" Grid.Column="1" TextWrapping="Wrap" />
+        </Grid>
+
+        <!-- 이 저장소는 외부 전송을 허락받지 않았다 -->
+        <Border x:Name="AllowPanel" Margin="0,14,0,0" Padding="12,10" CornerRadius="4" Background="#2A2416" BorderBrush="{StaticResource NeedsInputBrush}" BorderThickness="1" Visibility="Collapsed">
+            <StackPanel>
+                <TextBlock Text="{l:T delegate.allowHeading}" FontWeight="SemiBold" Foreground="{StaticResource NeedsInputBrush}" />
+                <TextBlock Text="{l:T delegate.allowBody}" Foreground="{StaticResource SubtleTextBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,8" />
+                <CheckBox x:Name="AllowBox" Foreground="{StaticResource TextBrush}" Checked="OnCheck" Unchecked="OnCheck" />
+            </StackPanel>
+        </Border>
+
+        <!-- 비밀값처럼 보이는 것 -->
+        <Border x:Name="SecretPanel" Margin="0,14,0,0" Padding="12,10" CornerRadius="4" Background="#2D1A1A" BorderBrush="{StaticResource FailedBrush}" BorderThickness="1" Visibility="Collapsed">
+            <StackPanel>
+                <TextBlock Text="{l:T delegate.secretHeading}" FontWeight="SemiBold" Foreground="{StaticResource FailedBrush}" />
+                <TextBlock Text="{l:T delegate.secretBody}" Foreground="{StaticResource SubtleTextBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,6" />
+                <TextBlock x:Name="SecretList" FontFamily="Cascadia Mono, Consolas" FontSize="12" TextWrapping="Wrap" />
+                <CheckBox x:Name="SecretBox" Content="{l:T delegate.secretConfirm}" Foreground="{StaticResource TextBrush}" Margin="0,8,0,0" Checked="OnCheck" Unchecked="OnCheck" />
+            </StackPanel>
+        </Border>
+
+        <TextBlock Text="{l:T delegate.extra}" FontWeight="SemiBold" Margin="0,16,0,4" />
+        <TextBox x:Name="ExtraBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="54" MaxHeight="120" VerticalScrollBarVisibility="Auto"
+                 AutomationProperties.Name="{l:T delegate.extra}" />
+        <TextBlock Text="{l:T delegate.extraHint}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
+            <Button Content="{l:T common.cancel}" IsCancel="True" MinWidth="80" Margin="0,0,8,0" />
+            <Button x:Name="StartButton" Content="{l:T delegate.start}" IsDefault="True" MinWidth="100" Style="{StaticResource PrimaryButton}" Click="OnStart" />
+        </StackPanel>
+    </StackPanel>
+    </ScrollViewer>
+</Window>

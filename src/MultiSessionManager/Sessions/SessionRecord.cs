@@ -14,6 +14,9 @@ public sealed class SessionRecord
     /// <summary>이 세션에는 vault 를 붙이지 않는다(설정이 켜져 있어도).</summary>
     public bool VaultDisabled { get; set; }
 
+    /// <summary>이 세션의 맡기기 수준(off · manual · semi · auto). 비어 있으면 설정의 기본값을 따른다.</summary>
+    public string? DelegateMode { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.Now;
     public DateTimeOffset? LastStartedAt { get; set; }
 }
