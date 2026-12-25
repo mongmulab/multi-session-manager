@@ -47,6 +47,15 @@ public partial class MainWindow : Window
     // 칸 포커스를 따라 목록 선택을 바꿀 때, 그 선택 변경이 다시 칸 배치를 건드리지 않게 막는다.
     private bool _syncingSelection;
 
+    // 알림 영역 아이콘과 Windows 알림. 설정에서 둘 다 끄면 만들지 않는다.
+    private TrayIcon? _tray;
+    // 트레이 메뉴의 "종료"·다시 시작·Windows 종료처럼 정말 닫을 때. 아니면 "닫아도 트레이로" 설정이 닫기를 숨기기로 바꾼다.
+    private bool _exiting;
+    // 트레이로 숨기기 전 창 상태. 다시 열 때 최대화였으면 최대화로 연다.
+    private WindowState _restoreState = WindowState.Normal;
+    // Claude 가 권한 확인 직전에 알려 온 도구 이름. 알림 본문에 쓰고 지운다.
+    private readonly Dictionary<string, string> _details = [];
+
     public MainWindow()
     {
         AppLog.Info("창 생성 시작");
@@ -69,6 +78,7 @@ public partial class MainWindow : Window
             try
             {
                 _hooks = new HookServer();
+                _hooks.DetailReported += (id, detail) => Dispatcher.BeginInvoke(() => _details[id] = detail);
                 _hooks.Received += (id, activity) => Dispatcher.BeginInvoke(() => OnHook(id, activity));
                 if (claude is not null)
                 {
@@ -124,6 +134,8 @@ public partial class MainWindow : Window
         SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
         Closing += OnClosing;
+        StateChanged += OnStateChanged;
+        if (Application.Current is { } app) app.SessionEnding += (_, _) => _exiting = true;
         Activated += (_, _) => ClearAttention();
         Deactivated += (_, _) => HideToast();
         LocationChanged += (_, _) => HideToast();
@@ -146,6 +158,7 @@ public partial class MainWindow : Window
         NativeWindow.UseDarkTitleBar(this);
         if (_manager?.Window is { } bounds)
             WindowPlacement.Apply(new WindowInteropHelper(this).Handle, bounds);
+        ApplyTraySetting();
     }
 
     private PaneLayout Layout => _manager!.Layout;
@@ -359,7 +372,15 @@ public partial class MainWindow : Window
     private void OnHook(string id, AgentActivity activity)
     {
         if (Find(id) is not { } session) return;
+        var before = session.Activity;
         session.ReportActivity(activity);
+        var detail = _details.Remove(id, out var d) && activity == AgentActivity.NeedsInput ? d : null;
+        // 창을 안 보고 있으면(트레이에 숨었거나 다른 앱에서 일하는 중) Windows 알림을 띄운다. 같은 상태가 거듭 오면 한 번만.
+        if (_tray is not null && TrayNotice.Decide(before, session.Activity, IsLooking, App.Settings.Notify, App.Settings.NotifyDone) is { } notice)
+        {
+            AppLog.Info($"Windows 알림 {session.Id} {notice}");
+            _tray.Notify(session.Title, TrayNotice.Body(notice, detail), session.Id);
+        }
         // 턴이 끝나거나 확인을 기다리면 그 사이 바뀐 파일을 다시 센다.
         if (activity is AgentActivity.Waiting or AgentActivity.NeedsInput) _ = RefreshChangedAsync(session);
         // 지금 보고 있는 세션이 아니면 표시를 남긴다. 보는 순간 지운다.
@@ -369,7 +390,7 @@ public partial class MainWindow : Window
             // 다른 창에서 일하는 중이면 작업 표시줄 단추로 알린다.
             NativeWindow.FlashUntilFocused(this);
             // 이 창을 보고 있는데 다른 세션이 확인을 기다리면 터미널 귀퉁이에 알린다. 다른 앱 위에는 띄우지 않는다.
-            if (IsActive && activity is AgentActivity.NeedsInput or AgentActivity.Failed)
+            if (IsLooking && activity is AgentActivity.NeedsInput or AgentActivity.Failed)
                 ShowToast(session, activity);
         }
         UpdateFocusStatus();
@@ -424,7 +445,10 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
-    private bool IsWatching(Session session) => IsActive && Layout.FocusedSessionId == session.Id;
+    private bool IsWatching(Session session) => IsLooking && Layout.FocusedSessionId == session.Id;
+
+    // 창을 보고 있는지. 최소화하거나 트레이로 숨긴 창도 WPF 는 활성으로 남겨 둘 때가 있어 셋을 다 본다.
+    private bool IsLooking => IsActive && IsVisible && WindowState != WindowState.Minimized;
 
     // ── 알림(토스트) ──────────────────────────────────────────────
 
@@ -1062,6 +1086,14 @@ public partial class MainWindow : Window
 
     private void OnClosing(object? sender, CancelEventArgs e)
     {
+        if (App.Settings.CloseToTray && _tray is not null && !_exiting)
+        {
+            e.Cancel = true;
+            Hide();
+            return;
+        }
+        _tray?.Dispose();
+        _tray = null;
         if (_manager is null) return;
         _bindTimer?.Stop();
         // 아직 묶지 못한 Codex 대화를 닫기 전에 한 번 더 찾는다. 놓치면 다음에 새 대화로 시작한다.
@@ -1312,6 +1344,7 @@ public partial class MainWindow : Window
         if (!SaveSettings()) return;
         UpdateVaultStatus();
         ApplyUsageSetting();
+        ApplyTraySetting();
         if (!dialog.NeedsRestart)
         {
             SetStatus(Loc.T("settings.savedNow"));
@@ -1350,6 +1383,7 @@ public partial class MainWindow : Window
     {
         if (Environment.ProcessPath is not { } exe) return;
         Process.Start(new ProcessStartInfo(exe, $"--after {Environment.ProcessId}") { UseShellExecute = false });
+        _exiting = true;
         Close();
     }
 
@@ -1441,5 +1475,100 @@ public partial class MainWindow : Window
         Add(running.Count(s => s.Activity == AgentActivity.Working), Loc.T("status.working"), "WorkingBrush");
         Add(running.Count(s => s.Activity == AgentActivity.Waiting), Loc.T("status.waiting"), "WaitingBrush");
         Add(running.Count(s => s.Activity == AgentActivity.Failed) + sessions.Count(s => s.Status == SessionStatus.Failed), Loc.T("status.failed"), "FailedBrush");
+        UpdateTray();
+    }
+
+    // ── 트레이 · Windows 알림 ─────────────────────────────────
+
+    /// <summary>설정대로 트레이 아이콘을 만들거나 걷는다. 최소화를 트레이로 하든 알림만 쓰든 아이콘은 있어야 한다.</summary>
+    private void ApplyTraySetting()
+    {
+        var want = App.Settings.MinimizeToTray || App.Settings.CloseToTray || App.Settings.Notify;
+        if (!want)
+        {
+            _tray?.Dispose();
+            _tray = null;
+            if (!IsVisible) ShowFromTray();
+            return;
+        }
+        if (_tray is not null) return;
+        try
+        {
+            _tray = new TrayIcon(this, (ImageSource)FindResource("AppIcon"));
+            _tray.OpenRequested += ShowFromTray;
+            _tray.NotificationClicked += tag =>
+            {
+                ShowFromTray();
+                if (Find(tag as string) is { } session) GoTo(session);
+            };
+            _tray.MenuItems = TrayMenu;
+            _tray.MenuChosen += OnTrayMenu;
+            UpdateTray();
+        }
+        catch (Exception ex)
+        {
+            // 아이콘을 못 만들어도 앱은 쓸 수 있다. 숨겨 둔 창을 꺼낼 길이 없어지지 않게 트레이로 숨기지도 않는다.
+            AppLog.Error("트레이 아이콘을 만들지 못했습니다", ex);
+            _tray = null;
+        }
+    }
+
+    private void UpdateTray()
+    {
+        if (_tray is null) return;
+        var waiting = _manager?.Sessions.Count(s => s.NeedsAttention) ?? 0;
+        _tray.SetState(waiting > 0, waiting > 0 ? Loc.F("tray.tipAttention", waiting) : Loc.T("app.title"));
+    }
+
+    private void OnStateChanged(object? sender, EventArgs e)
+    {
+        if (WindowState == WindowState.Minimized)
+        {
+            if (App.Settings.MinimizeToTray && _tray is not null) Hide();
+        }
+        else
+        {
+            _restoreState = WindowState;
+        }
+    }
+
+    private void ShowFromTray()
+    {
+        Show();
+        if (WindowState == WindowState.Minimized) WindowState = _restoreState;
+        Activate();
+    }
+
+    private const int TrayMenuLimit = 15;
+
+    private IReadOnlyList<TrayIcon.TrayMenuItem> TrayMenu()
+    {
+        var items = new List<TrayIcon.TrayMenuItem> { new(Loc.T("tray.open"), "open", Bold: true) };
+        var sessions = _manager?.Sessions.ToList() ?? [];
+        if (sessions.Count > 0) items.Add(new("", null));
+        // 답을 기다리는 세션을 위로. 많으면 잘라 낸다(메뉴가 화면을 넘지 않게).
+        foreach (var s in sessions.OrderByDescending(s => s.NeedsAttention).Take(TrayMenuLimit))
+            items.Add(new((s.NeedsAttention ? "● " : "") + $"{s.Title} — {s.StatusText}", s));
+        items.Add(new("", null));
+        items.Add(new(Loc.T("tray.exit"), "exit"));
+        return items;
+    }
+
+    private void OnTrayMenu(object tag)
+    {
+        switch (tag)
+        {
+            case Session session when _manager?.Sessions.Contains(session) == true:
+                ShowFromTray();
+                GoTo(session);
+                break;
+            case "open":
+                ShowFromTray();
+                break;
+            case "exit":
+                _exiting = true;
+                Close();
+                break;
+        }
     }
 }
