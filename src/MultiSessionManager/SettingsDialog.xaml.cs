@@ -33,6 +33,11 @@ public partial class SettingsDialog : Window
         UpdateBox.IsChecked = settings.CheckForUpdates;
         AgyPluginBox.IsChecked = settings.AgyPlugin;
         UsageBox.IsChecked = settings.ShowUsage;
+        TrayMinBox.IsChecked = settings.MinimizeToTray;
+        TrayCloseBox.IsChecked = settings.CloseToTray;
+        NotifyBox.IsChecked = settings.Notify;
+        NotifyDoneBox.IsChecked = settings.NotifyDone;
+        UpdateNotifyRows();
         AgyPluginHint.Text = Loc.F("agyPlugin.hint", Agents.AgyPlugin.DefaultDirectory());
         _presets = settings.Presets.ToList();
         ShowPresets();
@@ -50,6 +55,11 @@ public partial class SettingsDialog : Window
         StorePath.Text = storeFile;
         LogPath.Text = AppLog.Directory;
     }
+
+    // 알림을 끄면 "작업 완료도" 는 뜻이 없다.
+    private void UpdateNotifyRows() => NotifyDoneBox.IsEnabled = NotifyBox.IsChecked == true;
+
+    private void OnNotifyChanged(object sender, RoutedEventArgs e) => UpdateNotifyRows();
 
     private void AddPathRow(string kind, string name, string? value)
     {
@@ -189,6 +199,10 @@ public partial class SettingsDialog : Window
         _settings.CheckForUpdates = UpdateBox.IsChecked == true;
         _settings.AgyPlugin = AgyPluginBox.IsChecked == true;
         _settings.ShowUsage = UsageBox.IsChecked == true;
+        _settings.MinimizeToTray = TrayMinBox.IsChecked == true;
+        _settings.CloseToTray = TrayCloseBox.IsChecked == true;
+        _settings.Notify = NotifyBox.IsChecked == true;
+        _settings.NotifyDone = NotifyDoneBox.IsChecked == true;
         _settings.VaultPath = vaultPath;
         _settings.VaultMode = Vault.VaultOptions.ModeName(vaultMode);
         _settings.VaultInbox = string.IsNullOrWhiteSpace(VaultInboxBox.Text) ? null : VaultInboxBox.Text.Trim().Trim('/', '\\');
