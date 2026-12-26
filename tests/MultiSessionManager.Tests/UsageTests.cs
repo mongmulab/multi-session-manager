@@ -66,10 +66,46 @@ public class UsageReportTests
     }
 
     [Fact]
-    public void Describe_hides_reset_times_already_past()
+    public void A_window_past_its_reset_shows_a_question_mark()
     {
-        var s = new UsageSnapshot("claude", [new UsageWindow("5h", 10, Now.AddHours(-1))], Now);
-        Assert.Equal("Claude\n  5h 10%", UsageReport.Describe("Claude", s, Now));
+        var at = Now.AddHours(-6);
+        var s = new UsageSnapshot("claude", [new UsageWindow("5h", 10, Now.AddHours(-1)), new UsageWindow("7d", 30, Now.AddDays(2))], at);
+        var stamp = at.ToLocalTime().Date == Now.ToLocalTime().Date ? $"{at.ToLocalTime():HH:mm}" : $"{at.ToLocalTime():MM-dd HH:mm}";
+        Assert.Equal($"Claude ({stamp})\n  5h ?\n  7d 30% · {Now.AddDays(2).ToLocalTime():MM-dd HH:mm}", UsageReport.Describe("Claude", s, Now));
+        Assert.Equal("Claude 5h ? · 7d 30%", UsageReport.Format("Claude", s, Now));
+        Assert.Equal("Claude 5h 10% · 7d 30%", UsageReport.Format("Claude", s));
+    }
+
+    [Fact]
+    public void Only_windows_still_running_count_toward_the_largest()
+    {
+        // agy 는 묶음이 여럿이다. 다시 찬 묶음의 옛 값이 아직 도는 묶음을 가리면 안 된다.
+        var s = new UsageSnapshot("agy",
+        [
+            new UsageWindow("7d", 90, Now.AddMinutes(-5), "A"),
+            new UsageWindow("7d", 20, Now.AddDays(1), "B"),
+        ], Now);
+        Assert.Equal("agy 7d 20%", UsageReport.Format("agy", s, Now));
+    }
+
+    [Fact]
+    public void Values_older_than_thirty_minutes_are_stale()
+    {
+        var w = new[] { new UsageWindow("5h", 1, null) };
+        Assert.False(UsageReport.IsStale(new UsageSnapshot("claude", w, Now.AddMinutes(-29)), Now));
+        Assert.True(UsageReport.IsStale(new UsageSnapshot("claude", w, Now.AddMinutes(-31)), Now));
+    }
+
+    [Fact]
+    public void Codex_value_is_dated_by_its_log_line_not_by_when_it_was_read()
+    {
+        var line = """{"timestamp":"2026-12-26T04:17:58.503Z","type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":21.0,"window_minutes":300,"resets_at":1798276010}}}}""";
+        var read = DateTimeOffset.Parse("2026-12-26T14:00:00Z");
+        Assert.Equal(DateTimeOffset.Parse("2026-12-26T04:17:58.503Z"), UsageReport.FromCodexLine(line, read)!.ReceivedAt);
+        // 시각이 없거나 앞날이면 읽은 때로 둔다.
+        var noTime = """{"payload":{"rate_limits":{"primary":{"used_percent":1,"window_minutes":300}}}}""";
+        Assert.Equal(read, UsageReport.FromCodexLine(noTime, read)!.ReceivedAt);
+        Assert.Equal(DateTimeOffset.Parse("2026-12-26T03:00:00Z"), UsageReport.FromCodexLine(line, DateTimeOffset.Parse("2026-12-26T03:00:00Z"))!.ReceivedAt);
     }
 }
 
