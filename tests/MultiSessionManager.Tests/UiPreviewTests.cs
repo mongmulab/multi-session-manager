@@ -67,7 +67,7 @@ public sealed class UiPreviewTests
         ]);
         job.OutputFolder = Path.GetTempPath();
         Save((FrameworkElement)new ReviewResultDialog("API 서버", job, Delegation.Severity.Medium, 8000, () => false).Content, 760, 640, "review.png");
-        var settings = new SettingsDialog(new AppSettings { Delegate = { Reviewer = "all", AgentTool = true, Repos = [new() { Path = @"D:\work\shop", MaxMode = "auto" }] } }, @"C:\Users\me\sessions.json");
+        var settings = new SettingsDialog(new AppSettings { Delegate = { Reviewer = "all", AgentTool = true, SessionTool = true, Repos = [new() { Path = @"D:\work\shop", MaxMode = "auto" }] } }, @"C:\Users\me\sessions.json");
         var body = (FrameworkElement)((ScrollViewer)settings.Content).Content;
         ((ScrollViewer)settings.Content).Content = null;
         Save(body, 540, 2300, "settings-delegate.png");

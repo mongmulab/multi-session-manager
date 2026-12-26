@@ -91,8 +91,17 @@ public partial class MainWindow
 
     private async Task<string> HandleAgentDelegateAsync(string sessionId, string body)
     {
-        if (_delegator is null || Find(sessionId) is not { } session) return Delegator.AgentAnswer(Loc.T("agent.noSession"), true);
+        if (Find(sessionId) is not { } from) return Delegator.AgentAnswer(Loc.T("agent.noSession"), true);
         if (Delegator.ParseAgentRequest(body) is not var (tool, arguments)) return Delegator.AgentAnswer("Bad request", true);
+        if (SessionRelay.Handles(tool))
+        {
+            if (_relay is null) return Delegator.AgentAnswer(Loc.T("relay.off"), true);
+            var (answer, failed) = await _relay.HandleAsync(from, tool, arguments, ConfirmRelayAsync);
+            AppLog.Info($"세션 넘기기 요청 {from.Id} {tool} {(failed ? "거절" : "처리")} {answer.Length}자");
+            return Delegator.AgentAnswer(answer, failed);
+        }
+        if (_delegator is null) return Delegator.AgentAnswer(Loc.T("agent.noSession"), true);
+        var session = from;
         var (text, isError) = await _delegator.HandleAgentAsync(session, tool, arguments, ConfirmAgentAsync);
         AppLog.Info($"에이전트 맡기기 요청 {session.Id} {tool} {(isError ? "거절" : "처리")} {text.Length}자");
         if (tool == Delegation.DelegateMcpServer.RequestTool && !isError) SetStatus(Loc.F("agent.statusStarted", session.Title, _delegator.Runner.DisplayName));
@@ -110,6 +119,17 @@ public partial class MainWindow
         if (dialog.ShowDialog() != true) return null;
         if (dialog.AllowedNow) AllowRepo(prep);
         return dialog.ExtraInstructions;
+    }
+
+    // 다른 세션에 넣기 전에 사람이 확인한다. 받는 세션에 무엇이 들어갈지 그대로 보여 준다.
+    private async Task<bool> ConfirmRelayAsync(Session from, Session to, string message)
+    {
+        if (!IsLooking) _tray?.Notify(from.Title, Loc.F("relay.notifyAsk", to.Title), from.Id);
+        if (!IsVisible || WindowState == WindowState.Minimized) ShowFromTray();
+        await System.Windows.Threading.Dispatcher.Yield();
+        var shown = message.Length > 1500 ? message[..1500] + "\n…" : message;
+        return ConfirmDialog.Ask(this, Loc.T("relay.confirmTitle"), Loc.F("relay.confirmHeading", from.Title, from.AgentLabel, to.Title, to.AgentLabel),
+            shown, Loc.T("relay.confirmOk"));
     }
 
     private void OnDelegateResult(object? sender, RoutedEventArgs? e)

@@ -1,0 +1,276 @@
+using System.Text;
+using System.Text.Json.Nodes;
+using MultiSessionManager.Localization;
+using MultiSessionManager.Sessions;
+
+namespace MultiSessionManager.Delegation;
+
+/// <summary>세션끼리 넘긴 요청 하나.</summary>
+public sealed class RelayRequest
+{
+    public required string Id { get; init; }
+    public required string FromId { get; init; }
+    public required string ToId { get; init; }
+    public required string ToTitle { get; init; }
+    public required string Message { get; init; }
+    public DateTimeOffset SentAt { get; init; }
+    public string? Answer { get; set; }
+    /// <summary>받은 세션의 턴이 끝났다(답을 보냈든 안 보냈든).</summary>
+    public bool TurnEnded { get; set; }
+    /// <summary>받은 세션이 닫혔거나 다시 시작했다.</summary>
+    public bool Gone { get; set; }
+    public bool Settled => Answer is not null || TurnEnded || Gone;
+}
+
+/// <summary>
+/// 세션 안의 에이전트가 다른 세션에 일을 넘기고 답을 받는다(MCP 도구 list_sessions · ask_session · answer_request · get_answer).
+/// 넘길 글은 받는 세션의 입력칸에 붙여 넣어 보낸다(사람이 친 것과 같은 길, 화면에 그대로 보인다).
+/// 받는 세션이 입력을 기다릴 때만 넣고, 바쁘면 거절한다. 그래서 서로 기다리며 멈추는 일이 생기지 않는다
+/// (답을 기다리는 세션은 작업 중이라 다른 요청을 받지 않는다).
+/// </summary>
+public sealed class SessionRelay
+{
+    public const string ListTool = "list_sessions";
+    public const string AskTool = "ask_session";
+    public const string AnswerTool = "answer_request";
+    public const string GetTool = "get_answer";
+
+    public static readonly string[] Tools = [ListTool, AskTool, AnswerTool, GetTool];
+
+    public const int MaxMessageChars = 4000;
+    public const int MaxAnswerChars = 8000;
+    public const int MaxWaitSeconds = 600;
+
+    /// <summary>받은 세션의 턴이 끝난 뒤 답(answer_request)을 조금 더 기다린다. 도구 호출과 Stop Hook 이 엇갈려 올 수 있다.</summary>
+    public static readonly TimeSpan AnswerGrace = TimeSpan.FromSeconds(3);
+
+    private readonly Func<AppSettings> _settings;
+    private readonly Func<IReadOnlyList<Session>> _sessions;
+    private readonly Func<Session, bool> _canReceive;
+    private readonly Func<Session, string, Task<bool>> _deliver;
+    private readonly Func<Session, bool> _isRunning;
+    private readonly Dictionary<string, RelayRequest> _requests = [];
+    private readonly Dictionary<string, List<DateTimeOffset>> _sent = [];
+    private readonly Dictionary<string, List<TaskCompletionSource>> _waiters = [];
+
+    public Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.Now;
+
+    /// <summary>사람에게 묻는다. 보내도 되면 true.</summary>
+    public delegate Task<bool> Confirm(Session from, Session to, string message);
+
+    /// <summary>요청을 넣었다(상태줄 표시용).</summary>
+    public event Action<Session, Session, RelayRequest>? Sent;
+
+    /// <param name="canReceive">이 세션에 지금 글을 넣어도 되는지(입력 대기 · 쓰던 글 없음 · 자동 반복 아님).</param>
+    /// <param name="deliver">글을 입력칸에 넣고 보낸다. 넣었으면 true.</param>
+    /// <param name="isRunning">프로세스가 떠 있는지. 기본은 <see cref="SessionStatus.Running"/>(시험에서 바꾼다).</param>
+    public SessionRelay(Func<AppSettings> settings, Func<IReadOnlyList<Session>> sessions, Func<Session, bool> canReceive, Func<Session, string, Task<bool>> deliver,
+        Func<Session, bool>? isRunning = null)
+    {
+        _isRunning = isRunning ?? (s => s.Status == SessionStatus.Running);
+        _settings = settings;
+        _sessions = sessions;
+        _canReceive = canReceive;
+        _deliver = deliver;
+    }
+
+    private DelegateOptions Options => _settings().Delegate;
+
+    public static bool Handles(string tool) => Tools.Contains(tool);
+
+    public async Task<(string Text, bool IsError)> HandleAsync(Session from, string tool, JsonObject arguments, Confirm confirm)
+    {
+        if (!Options.SessionTool) return (Loc.T("relay.off"), true);
+        try
+        {
+            return tool switch
+            {
+                ListTool => (List(from), false),
+                AskTool => await AskAsync(from, Text(arguments, "session", 200), Text(arguments, "message", MaxMessageChars + 1), confirm),
+                AnswerTool => Answer(from, Text(arguments, "request_id", 100), Text(arguments, "answer", MaxAnswerChars + 1)),
+                GetTool => await GetAsync(from, Text(arguments, "request_id", 100), Wait(arguments)),
+                _ => ("Unknown tool: " + tool, true),
+            };
+        }
+        catch (FormatException ex)
+        {
+            return (ex.Message, true);
+        }
+    }
+
+    private static string Text(JsonObject arguments, string name, int max)
+    {
+        if (arguments[name] is not JsonValue v || !v.TryGetValue<string>(out var s)) return "";
+        s = s.Trim();
+        return s.Length > max ? s[..max] : s;
+    }
+
+    private static TimeSpan Wait(JsonObject arguments) =>
+        arguments["wait_seconds"] is JsonValue v && v.TryGetValue<int>(out var n) ? TimeSpan.FromSeconds(Math.Clamp(n, 0, MaxWaitSeconds)) : TimeSpan.Zero;
+
+    // ── list_sessions ──
+
+    private string List(Session from)
+    {
+        var lines = new StringBuilder();
+        foreach (var s in _sessions())
+        {
+            if (!_isRunning(s)) continue;
+            var state = s.Id == from.Id ? Loc.T("relay.state.self") : _canReceive(s) ? Loc.T("relay.state.ready") : Loc.T("relay.state.busy");
+            lines.Append(s.Id).Append(" · ").Append(OneLine(s.Title)).Append(" · ").Append(s.AgentLabel).Append(" · ").Append(state)
+                .Append(" · ").Append(s.WorkingDirectory).Append('\n');
+        }
+        return lines.Length == 0 ? Loc.T("relay.noSessions") : Loc.T("relay.listHead") + "\n" + lines.ToString().TrimEnd();
+    }
+
+    private static string OneLine(string s) => s.Replace('\n', ' ').Replace('\r', ' ');
+
+    /// <summary>id 로, 없으면 제목(대소문자 무시)이 하나뿐일 때 찾는다.</summary>
+    public Session? Find(string key)
+    {
+        var all = _sessions();
+        if (all.FirstOrDefault(s => s.Id == key) is { } byId) return byId;
+        var byTitle = all.Where(s => string.Equals(s.Title.Trim(), key, StringComparison.OrdinalIgnoreCase)).ToList();
+        return byTitle.Count == 1 ? byTitle[0] : null;
+    }
+
+    // ── ask_session ──
+
+    public (int Used, TimeSpan Wait) Quota(Session from)
+    {
+        var now = Now();
+        if (!_sent.TryGetValue(from.Id, out var list)) return (0, TimeSpan.Zero);
+        list.RemoveAll(t => now - t >= TimeSpan.FromHours(1));
+        var wait = list.Count >= Options.SessionMaxPerHour ? list.Min() + TimeSpan.FromHours(1) - now : TimeSpan.Zero;
+        return (list.Count, wait);
+    }
+
+    private async Task<(string, bool)> AskAsync(Session from, string key, string message, Confirm confirm)
+    {
+        if (key.Length == 0) return (Loc.T("relay.noTarget"), true);
+        message = Clean(message);
+        if (message.Length == 0) return (Loc.T("relay.emptyMessage"), true);
+        if (message.Length > MaxMessageChars) return (Loc.F("relay.tooLong", MaxMessageChars), true);
+        if (Find(key) is not { } to) return (Loc.F("relay.unknownTarget", key), true);
+        if (to.Id == from.Id) return (Loc.T("relay.self"), true);
+        if (!_isRunning(to)) return (Loc.F("relay.notRunning", to.Title), true);
+        if (_requests.Values.FirstOrDefault(r => r.ToId == to.Id && !r.Settled) is { } open)
+            return (Loc.F("relay.targetHasRequest", to.Title, open.Id), true);
+        if (!_canReceive(to)) return (Loc.F("relay.targetBusy", to.Title), true);
+        var (_, wait) = Quota(from);
+        if (wait > TimeSpan.Zero) return (Loc.F("relay.quota", Options.SessionMaxPerHour, Math.Max(1, (int)Math.Ceiling(wait.TotalMinutes))), true);
+        if (Options.SessionToolConfirm && !await confirm(from, to, message)) return (Loc.T("relay.declined"), true);
+        // 묻는 사이 받는 쪽이 바빠졌을 수 있다.
+        if (!_canReceive(to)) return (Loc.F("relay.targetBusy", to.Title), true);
+        var request = new RelayRequest
+        {
+            Id = "r-" + Guid.NewGuid().ToString("N")[..8],
+            FromId = from.Id,
+            ToId = to.Id,
+            ToTitle = to.Title,
+            Message = message,
+            SentAt = Now(),
+        };
+        if (!await _deliver(to, Envelope(from, request))) return (Loc.F("relay.targetBusy", to.Title), true);
+        _requests[request.Id] = request;
+        _sent.TryAdd(from.Id, []);
+        _sent[from.Id].Add(Now());
+        AppLog.Info($"세션 요청 {request.Id} {from.Id} → {to.Id} {message.Length}자");
+        Sent?.Invoke(from, to, request);
+        return (Loc.F("relay.sent", to.Title, request.Id), false);
+    }
+
+    /// <summary>
+    /// 받는 세션에 넣을 글. 터미널 제어 문자(ESC 등)는 지운다: 붙여넣기 끝 표시(ESC[201~)를 끼워 넣어
+    /// 붙여넣기 밖으로 키를 보내는 일을 막는다. 줄바꿈 · 탭만 남긴다.
+    /// </summary>
+    public static string Clean(string text)
+    {
+        var sb = new StringBuilder(text.Length);
+        foreach (var c in text.Replace("\r\n", "\n"))
+            if (c is '\n' or '\t' || (!char.IsControl(c) && c is not ('\u2028' or '\u2029'))) sb.Append(c);
+        return sb.ToString().Trim();
+    }
+
+    public static string Envelope(Session from, RelayRequest request) =>
+        Loc.F("relay.envelopeHead", OneLine(from.Title), from.AgentLabel, request.Id) + "\n\n"
+        + request.Message + "\n\n"
+        + Loc.F("relay.envelopeTail", request.Id);
+
+    // ── answer_request ──
+
+    private (string, bool) Answer(Session from, string id, string answer)
+    {
+        if (!_requests.TryGetValue(id, out var request) || request.ToId != from.Id) return (Loc.F("relay.unknownRequest", id), true);
+        answer = Clean(answer);
+        if (answer.Length == 0) return (Loc.T("relay.emptyAnswer"), true);
+        if (answer.Length > MaxAnswerChars) return (Loc.F("relay.tooLong", MaxAnswerChars), true);
+        if (request.Answer is not null) return (Loc.T("relay.alreadyAnswered"), true);
+        request.Answer = answer;
+        AppLog.Info($"세션 답 {request.Id} {from.Id} {answer.Length}자");
+        Wake(request.Id);
+        return (Loc.T("relay.answerTaken"), false);
+    }
+
+    // ── get_answer ──
+
+    private async Task<(string, bool)> GetAsync(Session from, string id, TimeSpan wait)
+    {
+        if (!_requests.TryGetValue(id, out var request) || request.FromId != from.Id) return (Loc.F("relay.unknownRequest", id), true);
+        if (!request.Settled && wait > TimeSpan.Zero)
+        {
+            var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _waiters.TryAdd(id, []);
+            _waiters[id].Add(tcs);
+            await Task.WhenAny(tcs.Task, Task.Delay(wait));
+            _waiters.GetValueOrDefault(id)?.Remove(tcs);
+        }
+        if (request.Answer is { } answer) return (Loc.F("relay.answer", request.ToTitle) + "\n\n" + answer, false);
+        if (request.Gone) return (Loc.F("relay.gone", request.ToTitle), true);
+        if (request.TurnEnded) return (Loc.F("relay.noAnswer", request.ToTitle), false);
+        return (Loc.F("relay.working", request.ToTitle, (int)(Now() - request.SentAt).TotalSeconds), false);
+    }
+
+    private void Wake(string id)
+    {
+        if (_waiters.Remove(id, out var list))
+            foreach (var w in list) w.TrySetResult();
+    }
+
+    // ── 세션 사건 ──
+
+    /// <summary>
+    /// 세션의 턴이 끝났다. 그 세션이 받은 요청이 열려 있으면 끝난 것으로 둔다.
+    /// 답 도구와 Stop Hook 이 엇갈려 올 수 있어 <see cref="AnswerGrace"/> 만큼 기다린 뒤 닫는다.
+    /// </summary>
+    public async Task OnTurnEndedAsync(Session session, TimeSpan? grace = null)
+    {
+        var open = _requests.Values.Where(r => r.ToId == session.Id && !r.Settled).ToList();
+        if (open.Count == 0) return;
+        await Task.Delay(grace ?? AnswerGrace);
+        foreach (var r in open.Where(r => !r.Settled))
+        {
+            r.TurnEnded = true;
+            AppLog.Info($"세션 요청 턴 끝 {r.Id} 답 {(r.Answer is null ? "없음" : "있음")}");
+            Wake(r.Id);
+        }
+    }
+
+    /// <summary>세션을 닫거나 다시 시작했다. 받은 요청은 끝난 것으로, 보낸 요청의 기록은 지운다.</summary>
+    public void Forget(Session session)
+    {
+        foreach (var r in _requests.Values.Where(r => r.ToId == session.Id && !r.Settled).ToList())
+        {
+            r.Gone = true;
+            Wake(r.Id);
+        }
+        foreach (var id in _requests.Values.Where(r => r.FromId == session.Id).Select(r => r.Id).ToList())
+        {
+            Wake(id);
+            _requests.Remove(id);
+        }
+        _sent.Remove(session.Id);
+    }
+
+    public RelayRequest? Request(string id) => _requests.GetValueOrDefault(id);
+}

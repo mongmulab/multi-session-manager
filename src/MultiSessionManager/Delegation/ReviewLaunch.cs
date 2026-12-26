@@ -11,9 +11,20 @@ public static class ReviewLaunch
     /// <summary>Codex 가 도구 답을 기다리는 시간(초). 사용자 확인 · 결과 기다림이 있어 기본(60초)보다 길게 둔다.</summary>
     public const int CodexToolTimeoutSeconds = 900;
 
-    /// <summary>설정으로 이 세션에 도구를 붙일지. 맡기기가 꺼졌거나 에이전트 요청을 허락하지 않았으면 붙이지 않는다.</summary>
-    public static bool Enabled(DelegateOptions options) =>
+    /// <summary>리뷰 맡기기 도구를 줄지. 맡기기가 꺼졌거나 에이전트 요청을 허락하지 않았으면 주지 않는다.</summary>
+    public static bool ReviewEnabled(DelegateOptions options) =>
         options.AgentTool && DelegatePolicy.Parse(options.Mode) != DelegateMode.Off;
+
+    /// <summary>설정으로 이 세션에 MCP 서버를 붙일지(리뷰 · 세션 넘기기 중 하나라도 켜졌으면).</summary>
+    public static bool Enabled(DelegateOptions options) => ReviewEnabled(options) || options.SessionTool;
+
+    /// <summary>서버가 내놓을 도구 묶음(review · sessions). 주소 끝에 <c>?tools=</c> 로 붙여 서버에 알린다.</summary>
+    public static string Groups(DelegateOptions options) =>
+        string.Join(",", new[] { ReviewEnabled(options) ? DelegateMcpServer.ReviewGroup : null, options.SessionTool ? DelegateMcpServer.SessionsGroup : null }.OfType<string>());
+
+    /// <summary>세션에 줄 주소. 붙일 도구가 없으면 null.</summary>
+    public static string? UrlFor(string baseUrl, DelegateOptions options) =>
+        Enabled(options) ? baseUrl + "?tools=" + Groups(options) : null;
 
     public static IReadOnlyList<string> ServerArguments(string url) => [DelegateMcpServer.Flag, url];
 
@@ -29,11 +40,14 @@ public static class ReviewLaunch
     }
 
     /// <summary>
-    /// Claude 에서 묻지 않고 쓰게 할 도구: 상태 · 결과 읽기만. 리뷰 시작(request_review)은 Claude 의 권한 확인을 그대로 거친다
-    /// (앱의 확인 창은 그 뒤에 따로 뜬다).
+    /// 묻지 않고 쓰게 할 도구: 상태 · 결과 읽기, 세션 목록, 받은 요청에 답하기, 답 기다리기.
+    /// 일을 시작하는 도구(request_review · ask_session)는 CLI 의 권한 확인을 그대로 거친다(앱의 확인 창은 그 뒤에 따로 뜬다).
     /// </summary>
+    public static readonly string[] AutoApprovedTools =
+        [DelegateMcpServer.StatusTool, DelegateMcpServer.ResultTool, SessionRelay.ListTool, SessionRelay.AnswerTool, SessionRelay.GetTool];
+
     public static IReadOnlyList<string> ClaudeAllowedTools =>
-        ["--allowedTools", $"mcp__{DelegateMcpServer.ServerName}__{DelegateMcpServer.StatusTool},mcp__{DelegateMcpServer.ServerName}__{DelegateMcpServer.ResultTool}"];
+        ["--allowedTools", string.Join(",", AutoApprovedTools.Select(t => $"mcp__{DelegateMcpServer.ServerName}__{t}"))];
 
     public static IReadOnlyList<string> CodexArguments(string executable, string url)
     {
@@ -44,9 +58,8 @@ public static class ReviewLaunch
             "-c", $"mcp_servers.{name}.command={Vault.VaultLaunch.Toml(executable)}",
             "-c", $"mcp_servers.{name}.args=[{list}]",
             "-c", $"mcp_servers.{name}.tool_timeout_sec={CodexToolTimeoutSeconds}",
-            // Claude 와 같은 규칙: 상태 · 결과 읽기는 묻지 않고, 리뷰 시작은 Codex 의 승인을 거친다.
-            "-c", $"mcp_servers.{name}.tools.{DelegateMcpServer.StatusTool}.approval_mode='approve'",
-            "-c", $"mcp_servers.{name}.tools.{DelegateMcpServer.ResultTool}.approval_mode='approve'",
+            // Claude 와 같은 규칙: 읽기 · 답하기는 묻지 않고, 리뷰 시작 · 세션에 넘기기는 Codex 의 승인을 거친다.
+            .. AutoApprovedTools.SelectMany(t => new[] { "-c", $"mcp_servers.{name}.tools.{t}.approval_mode='approve'" }),
         ];
     }
 }

@@ -169,4 +169,90 @@ public sealed class ReviewLiveTests(ITestOutputHelper output) : TempDirTest
         Assert.Contains("claude-s1:review_status", calls);
         Assert.Contains("REVIEW-STATUS-OK-7341", text);
     }
+
+    // ── 세션끼리 일 넘기기: Claude 둘이 앱의 도구로 주고받는다 ──
+
+    private Dictionary<string, string> ClaudeEnv() => new()
+    {
+        ["CLAUDE_CONFIG_DIR"] = Path.Combine(Path.GetTempPath(), "msm-e2e-config"),
+        ["CLAUDE_CODE_OAUTH_TOKEN"] = File.ReadAllText(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".msm-e2e-token")).Trim(),
+    };
+
+    private Task<string> RunClaude(string prompt, string url, string name, params string[] extraTools)
+    {
+        var config = Path.Combine(Dir, name + ".json");
+        File.WriteAllText(config, ReviewLaunch.ClaudeConfigJson(AppExe, null, url));
+        var claude = AgentProcess.Locate("claude", null)!;
+        var allowed = ReviewLaunch.ClaudeAllowedTools[1] + string.Concat(extraTools.Select(t => ",mcp__msm_review__" + t));
+        List<string> args = ["-p", prompt, "--mcp-config", config, "--strict-mcp-config", "--no-session-persistence", "--allowedTools", allowed];
+        return ExecutableLocator.NeedsCmdShell(claude)
+            ? RunCli(Environment.GetEnvironmentVariable("ComSpec")!, ["/d", "/s", "/c", CommandLine.Build(claude, args)], ClaudeEnv())
+            : RunCli(claude, args, ClaudeEnv());
+    }
+
+    [ClaudeLiveFact]
+    public Task Claude_hands_work_to_another_Claude_session_and_gets_the_answer() =>
+        HandOff("claude", (text, url) => RunClaude(text, url, "worker"));
+
+    [CodexLiveFact]
+    public Task Claude_hands_work_to_a_Codex_session_and_gets_the_answer() =>
+        HandOff("codex", (text, url) =>
+        {
+            var codex = AgentProcess.Locate("codex", null)!;
+            var args = new List<string> { "exec", "--skip-git-repo-check", "-s", "read-only", "--ephemeral", "-c", "check_for_update_on_startup=false" };
+            args.AddRange(ReviewLaunch.CodexArguments(AppExe, url));
+            // npm 의 codex.cmd 는 cmd 를 거쳐 인자의 한글이 깨진다(앱은 입력칸에 붙여 넣어 이 문제가 없다). 파일로 건넨다.
+            File.WriteAllText(Path.Combine(Dir, "request.md"), text, new System.Text.UTF8Encoding(false));
+            args.Add("Read request.md (UTF-8) in the current folder and do exactly what it asks, including the tool call it names.");
+            return ExecutableLocator.NeedsCmdShell(codex)
+                ? RunCli(Environment.GetEnvironmentVariable("ComSpec")!, ["/d", "/s", "/c", CommandLine.Build(codex, args)])
+                : RunCli(codex, args);
+        });
+
+    private async Task HandOff(string workerAgent, Func<string, string, Task<string>> runWorker)
+    {
+        using var hooks = new HookServer();
+        var settings = new AppSettings();
+        settings.Delegate.SessionTool = true;
+        settings.Delegate.SessionToolConfirm = false;
+        var options = new DelegateOptions { SessionTool = true };
+        var planner = new Sessions.Session(new Sessions.SessionRecord { Title = "planner", Agent = "claude", WorkingDirectory = Dir });
+        var worker = new Sessions.Session(new Sessions.SessionRecord { Title = "worker", Agent = workerAgent, WorkingDirectory = Dir });
+        var sessions = new List<Sessions.Session> { planner, worker };
+        var busy = new HashSet<string>();
+        var calls = new List<string>();
+        Task? workerRun = null;
+        SessionRelay? relay = null;
+        relay = new SessionRelay(() => settings, () => sessions, s => !busy.Contains(s.Id), (s, text) =>
+        {
+            busy.Add(s.Id);
+            // 앱은 입력칸에 붙여 넣는다. 여기서는 받은 글을 그대로 지시문으로 주어 Claude 를 띄운다.
+            workerRun = Task.Run(async () =>
+            {
+                await runWorker(text, ReviewLaunch.UrlFor(hooks.DelegateUrlFor(s.Id), options)!);
+                await relay!.OnTurnEndedAsync(s);
+            });
+            return Task.FromResult(true);
+        }, isRunning: _ => true);
+        hooks.DelegateHandler = async (id, body) =>
+        {
+            var (tool, arguments) = Delegator.ParseAgentRequest(body)!.Value;
+            lock (calls) calls.Add((id == planner.Id ? "planner" : "worker") + ":" + tool);
+            var from = sessions.First(s => s.Id == id);
+            var (text, error) = await relay.HandleAsync(from, tool, arguments, (_, _, _) => Task.FromResult(true));
+            return Delegator.AgentAnswer(text, error);
+        };
+
+        const string ask = "Use the msm_review MCP tools. Call list_sessions, then ask_session with session \"worker\" and message "
+            + "\"Compute 17 * 23 and answer with the number only.\", then call get_answer with the request id and wait_seconds 300. "
+            + "Reply with exactly the answer text get_answer returned after its first line. Do nothing else.";
+        var text = await RunClaude(ask, ReviewLaunch.UrlFor(hooks.DelegateUrlFor(planner.Id), options)!, "planner", SessionRelay.AskTool);
+        if (workerRun is not null) await workerRun;
+        output.WriteLine(string.Join(", ", calls));
+        Assert.Contains("planner:list_sessions", calls);
+        Assert.Contains("planner:ask_session", calls);
+        Assert.Contains("worker:answer_request", calls);
+        Assert.Contains("planner:get_answer", calls);
+        Assert.Contains("391", text);
+    }
 }

@@ -57,6 +57,7 @@ public partial class MainWindow : Window
     private readonly Dictionary<string, string> _details = [];
     // 다른 에이전트에게 리뷰 맡기기. CLI 가 하나도 없으면 null.
     private readonly Delegation.Delegator? _delegator;
+    private readonly Delegation.SessionRelay? _relay;
     private readonly Pty.ProcessJob? _delegateJob;
 
     public MainWindow()
@@ -97,10 +98,10 @@ public partial class MainWindow : Window
                     // 앱을 옮겼을 수 있어 켤 때마다 플러그인의 실행 파일 경로를 새로 쓴다.
                     if (App.Settings.AgyPlugin) ApplyAgyPlugin(true, quiet: true);
                 }
-                // 세션 안의 에이전트가 리뷰를 맡기는 MCP 도구. 설정에서 켠 경우만, 띄울 때마다 다시 본다.
+                // 세션 안의 에이전트가 리뷰를 맡기고 다른 세션에 일을 넘기는 MCP 도구. 설정에서 켠 것만, 띄울 때마다 다시 본다.
                 var hooks = _hooks;
                 Func<Sessions.SessionRecord, string?> reviewUrl = s =>
-                    Delegation.ReviewLaunch.Enabled(App.Settings.Delegate) ? hooks.DelegateUrlFor(s.Id) : null;
+                    Delegation.ReviewLaunch.UrlFor(hooks.DelegateUrlFor(s.Id), App.Settings.Delegate);
                 if (claude is not null) claude.ReviewUrl = reviewUrl;
                 if (router.For("codex") is CodexAdapter codexAdapter) codexAdapter.ReviewUrl = reviewUrl;
                 if (router.For("agy") is AgyAdapter agyAdapter) agyAdapter.ReviewUrl = reviewUrl;
@@ -136,6 +137,11 @@ public partial class MainWindow : Window
             {
                 AppLog.Error("맡기기 준비 실패", ex);
             }
+            var manager = _manager;
+            _relay = new Delegation.SessionRelay(() => App.Settings, () => manager.Sessions.ToList(),
+                s => Delegation.Delegator.CanReturn(s) && _delegator?.IsAuto(s) != true,
+                (s, text) => s.PasteAndSubmitAsync(text, TimeSpan.FromMilliseconds(400)));
+            _relay.Sent += (from, to, _) => SetStatus(Loc.F("relay.statusSent", from.Title, to.Title));
             WireBridge();
             foreach (var session in _manager.Sessions)
             {
@@ -417,6 +423,8 @@ public partial class MainWindow : Window
         // Esc · Ctrl+C 로 끊은 턴은 앱이 상태만 바꾸고 이 길로 오지 않는다. 그래서 맡기기의 "정상 종료" 신호로 쓴다.
         if (_delegator is not null && before == AgentActivity.Working && session.Activity is AgentActivity.Waiting or AgentActivity.Failed)
             _ = _delegator.OnTurnEndedAsync(session, session.Activity == AgentActivity.Failed);
+        if (_relay is not null && before == AgentActivity.Working && session.Activity is AgentActivity.Waiting or AgentActivity.Failed)
+            _ = _relay.OnTurnEndedAsync(session);
         // 턴이 끝나거나 확인을 기다리면 그 사이 바뀐 파일을 다시 센다.
         if (activity is AgentActivity.Waiting or AgentActivity.NeedsInput) _ = RefreshChangedAsync(session);
         // 지금 보고 있는 세션이 아니면 표시를 남긴다. 보는 순간 지운다.
@@ -731,6 +739,7 @@ public partial class MainWindow : Window
         // "이 세션이 무엇을 바꿨나" 의 기준: CLI 가 일을 시작하기 전의 작업 트리.
         _ = CaptureBaselineAsync(session);
         _delegator?.Forget(session);
+        _relay?.Forget(session);
         try
         {
             var resumed = await _manager!.StartAsync(session, cols, rows);
@@ -977,6 +986,7 @@ public partial class MainWindow : Window
                 return;
         }
         _delegator?.Forget(session);
+        _relay?.Forget(session);
         _manager!.Remove(session);
         _bridge.Remove(session.Id);
         _sizes.Remove(session.Id);
