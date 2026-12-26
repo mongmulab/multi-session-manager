@@ -10,7 +10,7 @@ Claude Code · Codex · Antigravity CLI(agy) 를 여러 개 띄우면 PowerShell
 
 ![세션 넷을 4칸으로 띄운 화면. 왼쪽은 두 줄 세션 목록, 칸마다 탭 모양 머리와 다시 시작 · 멈추기 단추가 있다](docs/images/main_status.png)
 
-> 지금은 0.10.0 입니다. Codex · Antigravity CLI(agy), Claude · Codex · agy 상태 표시(agy 는 플러그인을 켜면), 이전 대화 이어 열기, 파일 끌어다 놓기, 하단 사용량 표시, 트레이로 접기와 세션별 Windows 알림, 명령 팔레트, Obsidian vault 연결, 프리셋, 작업 트리 세션, 변경 보기까지 들어 있습니다. Gemini CLI 연결은 0.9 부터 뺐습니다. Windows 10 1809 이상, Windows 전용입니다.
+> 지금은 0.11.0 입니다. Codex · Antigravity CLI(agy), Claude · Codex · agy 상태 표시(agy 는 플러그인을 켜면), 이전 대화 이어 열기, 파일 끌어다 놓기, 하단 사용량 표시, 트레이로 접기와 세션별 Windows 알림, 명령 팔레트, Obsidian vault 연결, 프리셋, 작업 트리 세션, 변경 보기, 다른 에이전트에게 리뷰 맡기기(Codex · agy)까지 들어 있습니다. Gemini CLI 연결은 0.9 부터 뺐습니다. Windows 10 1809 이상, Windows 전용입니다.
 
 ## 할 수 있는 것
 
@@ -261,7 +261,7 @@ E2E 는 칸을 바꿀 때마다 Claude 가 그린 가로줄 길이를 터미널 
 | 0.9.0 | 5.11 · Shift+Enter 줄 바꿈 · 파일 끌어다 놓기 · 복사 보강 묶어 배포 | 완료 |
 | 0.9.1 | 하단 사용량 표시(설정에서 켬) · Claude 대화 ID 따라가기 | 완료 |
 | 0.10.0 | 트레이로 접기 · 세션별 Windows 알림(작업 완료 · 확인 필요 · 오류) | 완료 |
-| 0.11.0 | 다른 에이전트에게 리뷰 맡기기(수동 · 반자동 · 자동 반복, 리뷰어 Codex · agy · 둘 다), 외부 전송을 허락한 저장소, 보내기 전 비밀값 검사 | 진행 중 |
+| 0.11.0 | 다른 에이전트에게 리뷰 맡기기(수동 · 반자동 · 자동 반복, 리뷰어 Codex · agy · 둘 다), 외부 전송을 허락한 저장소, 보내기 전 비밀값 검사 | 완료 |
 | 5.9 agy | Antigravity CLI 세션, 대화 묶기 · 이어 가기 | 완료 |
 | 5.11 agy 보강 | Gemini CLI 를 빼고 agy 로 대신, agy 플러그인(상태 표시 · vault · 대화 묶기), 이전 대화 이어 열기 | 완료 |
 
