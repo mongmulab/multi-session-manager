@@ -304,6 +304,73 @@ public sealed class DelegateTests : TempDirTest
         Assert.Equal("both", both.Kind);
     }
 
+    [Theory]
+    [InlineData("claude", new[] { "claude" })]
+    [InlineData("codex+claude", new[] { "codex", "claude" })]
+    [InlineData("agy+claude", new[] { "agy", "claude" })]
+    [InlineData("all", new[] { "codex", "agy", "claude" })]
+    [InlineData("both", new[] { "codex", "agy" })]
+    [InlineData("nope", new[] { "codex" })]
+    public void Reviewer_combinations_name_their_members(string name, string[] kinds) =>
+        Assert.Equal(kinds, Reviewers.Kinds(name));
+
+    [Fact]
+    public void All_three_run_together()
+    {
+        using var job = new Pty.ProcessJob();
+        var all = Assert.IsType<CombinedReviewRunner>(Reviewers.Create("all", new AppSettings(), job));
+        Assert.Equal("Codex · agy · Claude", all.DisplayName);
+        Assert.Equal("all", all.Kind);
+        Assert.IsType<ClaudeReviewRunner>(Reviewers.Create("claude", new AppSettings(), job));
+    }
+
+    [Fact]
+    public void Claude_reviews_with_read_tools_only_and_without_user_settings()
+    {
+        var args = ClaudeReviewRunner.Arguments();
+        Assert.Equal("-p", args[0]);
+        Assert.Equal("Read,Grep,Glob", args[args.ToList().IndexOf("--tools") + 1]);
+        Assert.Equal("", args[args.ToList().IndexOf("--setting-sources") + 1]);
+        Assert.Contains("--strict-mcp-config", args);
+        Assert.Contains("--no-session-persistence", args);
+        Assert.Contains("""{"disableAllHooks":true}""", args);
+        Assert.DoesNotContain(args, a => a.Contains("dangerously", StringComparison.OrdinalIgnoreCase) || a == "bypassPermissions" || a.Contains("Bash") || a.Contains("Edit") || a.Contains("Write"));
+        // 스키마는 한 줄로 넘긴다.
+        Assert.DoesNotContain('\n', args[args.ToList().IndexOf("--json-schema") + 1]);
+    }
+
+    [Fact]
+    public void Claude_output_is_read_from_structured_output_or_reported()
+    {
+        var ok = """{"type":"result","subtype":"success","is_error":false,"result":"x","structured_output":{"summary":"s","findings":[{"severity":"high","file":"m.py","line":2,"title":"t","detail":"d"}]}}""";
+        var (r, err) = ClaudeReviewRunner.ParseOutput(ok);
+        Assert.Null(err);
+        Assert.Equal("t", r!.Findings.Single().Title);
+        var text = """{"type":"result","is_error":false,"result":"{\"summary\":\"s2\",\"findings\":[]}"}""";
+        Assert.Equal("s2", ClaudeReviewRunner.ParseOutput(text).Result!.Summary);
+        var failed = """{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Not logged in"}""";
+        Assert.Equal((null, "Not logged in"), ClaudeReviewRunner.ParseOutput(failed));
+        Assert.Equal("no-output", ClaudeReviewRunner.ParseOutput("").Error);
+    }
+
+    [Fact]
+    public void Findings_on_the_same_spot_from_several_reviewers_become_one()
+    {
+        var merged = DelegatePolicy.MergeAgreeing(
+        [
+            new Finding(Severity.Medium, "m.py", 2, "뺄셈", "a", "Codex"),
+            new Finding(Severity.High, "M.py", 3, "덧셈 대신 뺄셈", "b", "agy"),
+            new Finding(Severity.Low, "m.py", 2, "같은 리뷰어의 다른 지적", "c", "agy"),
+            new Finding(Severity.Low, "m.py", 30, "먼 곳", "d", "Claude"),
+            new Finding(Severity.Low, "", 0, "파일 없음", "e", "Claude"),
+        ]);
+        Assert.Equal(4, merged.Count);
+        var top = merged[0];
+        Assert.Equal("덧셈 대신 뺄셈", top.Title); // 심각도가 높은 쪽 글
+        Assert.Equal("agy · Codex", top.Reviewer);
+        Assert.Contains(merged, f => f.Title == "같은 리뷰어의 다른 지적" && f.Reviewer == "agy");
+    }
+
     [Fact]
     public void Delegator_asks_the_setting_each_time()
     {
@@ -366,7 +433,7 @@ public sealed class DelegateTests : TempDirTest
     [Fact]
     public async Task Both_reviewers_are_merged_and_tagged()
     {
-        var codex = new NamedRunner("codex", () => new ReviewResult("c", DelegatePolicy.Tag([F("same", Severity.Low)], "Codex")));
+        var codex = new NamedRunner("codex", () => new ReviewResult("c", DelegatePolicy.Tag([new Finding(Severity.Low, "a.cs", 40, "same", "")], "Codex")));
         var agy = new NamedRunner("agy", () => new ReviewResult("a", DelegatePolicy.Tag([F("big", Severity.High)], "agy")));
         var both = new CombinedReviewRunner([codex, agy]);
         var o = await both.RunAsync(new ReviewRequest("t-" + Guid.NewGuid().ToString("N"), Dir, "p", TimeSpan.FromMinutes(1)), default);
@@ -381,6 +448,11 @@ public sealed class DelegateTests : TempDirTest
         var text = DelegatePolicy.BuildReturnText(both.DisplayName, o.Result.Findings, 4000, "ko");
         Assert.Contains("[높음 · agy]", text);
         Assert.Contains("[낮음 · Codex]", text);
+        // 같은 곳을 짚으면 한 줄이 된다.
+        codex = new NamedRunner("codex", () => new ReviewResult("c", DelegatePolicy.Tag([F("same", Severity.Low)], "Codex")));
+        var agree = new CombinedReviewRunner([codex, new NamedRunner("claude", () => new ReviewResult("x", DelegatePolicy.Tag([F("same2", Severity.Medium)], "Claude")))], "codex+claude");
+        var one = await agree.RunAsync(new ReviewRequest("t-" + Guid.NewGuid().ToString("N"), Dir, "p", TimeSpan.FromMinutes(1)), default);
+        Assert.Equal("Claude · Codex", one.Result!.Findings.Single().Reviewer);
     }
 
     [Fact]
