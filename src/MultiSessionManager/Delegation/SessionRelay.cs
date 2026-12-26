@@ -17,6 +17,8 @@ public sealed class RelayRequest
     public string? Answer { get; set; }
     /// <summary>받은 세션의 턴이 끝났다(답을 보냈든 안 보냈든).</summary>
     public bool TurnEnded { get; set; }
+    /// <summary>받은 세션의 턴이 오류로 끝났다.</summary>
+    public bool Failed { get; set; }
     /// <summary>받은 세션이 닫혔거나 다시 시작했다.</summary>
     public bool Gone { get; set; }
     public bool Settled => Answer is not null || TurnEnded || Gone;
@@ -162,17 +164,8 @@ public sealed class SessionRelay
         if (Options.SessionToolConfirm && !await confirm(from, to, message)) return (Loc.T("relay.declined"), true);
         // 묻는 사이 받는 쪽이 바빠졌을 수 있다.
         if (!_canReceive(to)) return (Loc.F("relay.targetBusy", to.Title), true);
-        var request = new RelayRequest
-        {
-            Id = "r-" + Guid.NewGuid().ToString("N")[..8],
-            FromId = from.Id,
-            ToId = to.Id,
-            ToTitle = to.Title,
-            Message = message,
-            SentAt = Now(),
-        };
-        if (!await _deliver(to, Envelope(from, request))) return (Loc.F("relay.targetBusy", to.Title), true);
-        _requests[request.Id] = request;
+        var request = await DeliverAsync(from.Id, to, message, id => Loc.F("relay.envelopeHead", OneLine(from.Title), from.AgentLabel, id));
+        if (request is null) return (Loc.F("relay.targetBusy", to.Title), true);
         _sent.TryAdd(from.Id, []);
         _sent[from.Id].Add(Now());
         AppLog.Info($"세션 요청 {request.Id} {from.Id} → {to.Id} {message.Length}자");
@@ -192,10 +185,65 @@ public sealed class SessionRelay
         return sb.ToString().Trim();
     }
 
-    public static string Envelope(Session from, RelayRequest request) =>
-        Loc.F("relay.envelopeHead", OneLine(from.Title), from.AgentLabel, request.Id) + "\n\n"
-        + request.Message + "\n\n"
-        + Loc.F("relay.envelopeTail", request.Id);
+    /// <summary>머리 · 요청 · 답하는 법을 감싼 글.</summary>
+    public static string Envelope(string head, RelayRequest request) =>
+        head + "\n\n" + request.Message + "\n\n" + Loc.F("relay.envelopeTail", request.Id);
+
+    private async Task<RelayRequest?> DeliverAsync(string fromId, Session to, string message, Func<string, string> head)
+    {
+        var request = new RelayRequest
+        {
+            Id = "r-" + Guid.NewGuid().ToString("N")[..8],
+            FromId = fromId,
+            ToId = to.Id,
+            ToTitle = to.Title,
+            Message = message,
+            SentAt = Now(),
+        };
+        if (!await _deliver(to, Envelope(head(request.Id), request))) return null;
+        _requests[request.Id] = request;
+        return request;
+    }
+
+    // ── 앱이 보내기(작업 사슬) ──
+
+    /// <summary>이 세션에 지금 넣을 수 있는지(떠 있고 · 입력 대기 · 열린 요청 없음).</summary>
+    public bool CanReceive(Session to) =>
+        _isRunning(to) && _canReceive(to) && !_requests.Values.Any(r => r.ToId == to.Id && !r.Settled);
+
+    /// <summary>
+    /// 사람이 정한 사슬이 보낸다. 도구 설정 · 확인 · 횟수 제한을 거치지 않는다(사람이 시작했다).
+    /// 넣지 못하면 null.
+    /// </summary>
+    public async Task<RelayRequest?> SendAsync(string fromId, Session to, string message, string head)
+    {
+        message = Clean(message);
+        if (message.Length == 0 || !CanReceive(to)) return null;
+        var request = await DeliverAsync(fromId, to, message, id => head + " · " + Loc.F("relay.requestId", id));
+        if (request is not null) AppLog.Info($"사슬 요청 {request.Id} {fromId} → {to.Id} {message.Length}자");
+        return request;
+    }
+
+    /// <summary>요청이 끝나기(답 · 턴 끝 · 닫힘)를 기다린다. 시간 안에 끝났으면 true.</summary>
+    public async Task<bool> WaitAsync(RelayRequest request, TimeSpan timeout, CancellationToken ct = default)
+    {
+        while (!request.Settled)
+        {
+            var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _waiters.TryAdd(request.Id, []);
+            _waiters[request.Id].Add(tcs);
+            var left = request.SentAt + timeout - Now();
+            if (left <= TimeSpan.Zero) return false;
+            var done = await Task.WhenAny(tcs.Task, Task.Delay(left, ct));
+            _waiters.GetValueOrDefault(request.Id)?.Remove(tcs);
+            ct.ThrowIfCancellationRequested();
+            if (done != tcs.Task && !request.Settled) return false;
+        }
+        return true;
+    }
+
+    /// <summary>사슬이 끝나면 요청 기록을 지운다.</summary>
+    public void Drop(RelayRequest request) => _requests.Remove(request.Id);
 
     // ── answer_request ──
 
@@ -243,7 +291,7 @@ public sealed class SessionRelay
     /// 세션의 턴이 끝났다. 그 세션이 받은 요청이 열려 있으면 끝난 것으로 둔다.
     /// 답 도구와 Stop Hook 이 엇갈려 올 수 있어 <see cref="AnswerGrace"/> 만큼 기다린 뒤 닫는다.
     /// </summary>
-    public async Task OnTurnEndedAsync(Session session, TimeSpan? grace = null)
+    public async Task OnTurnEndedAsync(Session session, TimeSpan? grace = null, bool failed = false)
     {
         var open = _requests.Values.Where(r => r.ToId == session.Id && !r.Settled).ToList();
         if (open.Count == 0) return;
@@ -251,6 +299,7 @@ public sealed class SessionRelay
         foreach (var r in open.Where(r => !r.Settled))
         {
             r.TurnEnded = true;
+            r.Failed = failed;
             AppLog.Info($"세션 요청 턴 끝 {r.Id} 답 {(r.Answer is null ? "없음" : "있음")}");
             Wake(r.Id);
         }

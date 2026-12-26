@@ -74,6 +74,31 @@ public sealed class UiPreviewTests
     });
 
     [UiPreviewFact]
+    public void Chain_dialog() => OnSta(() =>
+    {
+        var sessions = new List<Sessions.Session>
+        {
+            new(new Sessions.SessionRecord { Title = "API 서버", Agent = "claude", WorkingDirectory = @"D:\work\api" }),
+            new(new Sessions.SessionRecord { Title = "시험 작성", Agent = "codex", WorkingDirectory = @"D:\work\api" }),
+            new(new Sessions.SessionRecord { Title = "문서", Agent = "agy", WorkingDirectory = @"D:\work\api" }),
+        };
+        var saved = new List<Delegation.ChainPreset>
+        {
+            new()
+            {
+                Name = "구현 → 시험 → 문서",
+                Steps =
+                [
+                    new() { SessionId = sessions[0].Id, Instruction = "parser.cs 에 Parse() 를 만들어 주세요. 빈 줄과 주석은 건너뜁니다." },
+                    new() { SessionId = sessions[1].Id, Instruction = "앞 단계가 만든 Parse() 의 단위 시험을 써 주세요." },
+                    new() { SessionId = "old", Instruction = "README 의 사용법을 고쳐 주세요." },
+                ],
+            },
+        };
+        Save((FrameworkElement)new ChainDialog(saved, sessions, running: false).Content, 620, 640, "chain.png");
+    });
+
+    [UiPreviewFact]
     public void Dialogs() => OnSta(() =>
     {
         Save((FrameworkElement)new RenameDialog("API 서버").Content, 400, 190, "rename.png");

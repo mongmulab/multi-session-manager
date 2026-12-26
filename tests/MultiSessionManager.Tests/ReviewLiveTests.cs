@@ -255,4 +255,55 @@ public sealed class ReviewLiveTests(ITestOutputHelper output) : TempDirTest
         Assert.Contains("planner:get_answer", calls);
         Assert.Contains("391", text);
     }
+
+    [ClaudeLiveFact]
+    public async Task A_two_step_chain_passes_the_first_answer_to_the_second_Claude()
+    {
+        using var hooks = new HookServer();
+        var settings = new AppSettings();
+        settings.Delegate.SessionTool = true;
+        var options = new DelegateOptions { SessionTool = true };
+        var first = new Sessions.Session(new Sessions.SessionRecord { Title = "first", Agent = "claude", WorkingDirectory = Dir });
+        var second = new Sessions.Session(new Sessions.SessionRecord { Title = "second", Agent = "claude", WorkingDirectory = Dir });
+        var sessions = new List<Sessions.Session> { first, second };
+        var busy = new HashSet<string>();
+        var runs = new List<Task>();
+        SessionRelay? relay = null;
+        relay = new SessionRelay(() => settings, () => sessions, s => !busy.Contains(s.Id), (s, text) =>
+        {
+            busy.Add(s.Id);
+            runs.Add(Task.Run(async () =>
+            {
+                await RunClaude(text, ReviewLaunch.UrlFor(hooks.DelegateUrlFor(s.Id), options)!, s.Title);
+                busy.Remove(s.Id);
+                await relay!.OnTurnEndedAsync(s);
+            }));
+            return Task.FromResult(true);
+        }, isRunning: _ => true);
+        hooks.DelegateHandler = async (id, body) =>
+        {
+            var (tool, arguments) = Delegator.ParseAgentRequest(body)!.Value;
+            var (text, error) = await relay.HandleAsync(sessions.First(s => s.Id == id), tool, arguments, (_, _, _) => Task.FromResult(true));
+            return Delegator.AgentAnswer(text, error);
+        };
+        var chains = new ChainRunner(relay, id => sessions.FirstOrDefault(s => s.Id == id));
+        var done = new TaskCompletionSource<ChainRun>();
+        chains.Finished += r => done.TrySetResult(r);
+        chains.Start(new ChainPreset
+        {
+            Name = "math",
+            StepTimeoutMinutes = 5,
+            Steps =
+            [
+                new() { SessionId = first.Id, Instruction = "Compute 17 * 23. Send only the number as the answer." },
+                new() { SessionId = second.Id, Instruction = "Add 9 to the number in the previous step's result. Send only the new number as the answer." },
+            ],
+        });
+        var run = await done.Task.WaitAsync(TimeSpan.FromMinutes(8));
+        await Task.WhenAll(runs);
+        output.WriteLine($"{run.End}: {string.Join(" | ", run.Answers)}");
+        Assert.Equal(ChainEnd.Done, run.End);
+        Assert.Contains("391", run.Answers[0]);
+        Assert.Contains("400", run.Answers[1]);
+    }
 }

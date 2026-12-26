@@ -66,6 +66,9 @@ public sealed class AppSettings
     /// <summary>자주 여는 세션(이름 · 폴더 · CLI).</summary>
     public List<Sessions.SessionPreset> Presets { get; set; } = [];
 
+    /// <summary>저장해 둔 작업 사슬(단계마다 세션 · 지시).</summary>
+    public List<Delegation.ChainPreset> Chains { get; set; } = [];
+
     public string? PathFor(string kind) => kind switch
     {
         "claude" => ClaudePath,
@@ -104,6 +107,9 @@ public sealed class AppSettings
             settings.MigrateGemini();
             settings.Delegate ??= new Delegation.DelegateOptions();
             settings.Delegate.Normalize();
+            settings.Chains ??= [];
+            settings.Chains.RemoveAll(c => c is null);
+            foreach (var c in settings.Chains) c.Normalize();
             return settings;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)

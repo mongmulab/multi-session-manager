@@ -132,6 +132,45 @@ public partial class MainWindow
             shown, Loc.T("relay.confirmOk"));
     }
 
+    // ── 작업 사슬 ──
+
+    private void OpenChains()
+    {
+        if (_chains is null || _manager is null) return;
+        var dialog = new ChainDialog(App.Settings.Chains, _manager.Sessions.ToList(), _chains.IsRunning) { Owner = this };
+        var started = dialog.ShowDialog() == true;
+        if (dialog.SavedChanged) SaveSettings();
+        if (!started || dialog.ToStart is not { } preset) return;
+        if (_chains.Start(preset) is { } run)
+        {
+            AppLog.Info($"작업 사슬 시작 {run.Id} 단계 {run.Preset.Steps.Count}");
+            UpdateChainStatus();
+        }
+    }
+
+    private void OnChainStop(object sender, RoutedEventArgs e) => _chains?.Stop();
+
+    private void OnChainStep(ChainRun run, int index, Session session)
+    {
+        SetStatus(Loc.F("chain.step", run.Preset.Name, index + 1, run.Preset.Steps.Count, session.Title));
+        UpdateChainStatus();
+    }
+
+    private void OnChainFinished(ChainRun run)
+    {
+        var text = ChainRunner.EndText(run);
+        SetStatus(text);
+        UpdateChainStatus();
+        if (run.End != ChainEnd.UserStopped && !IsLooking) _tray?.Notify(Loc.T("chain.title"), text, null);
+    }
+
+    private void UpdateChainStatus()
+    {
+        var run = _chains?.Current;
+        ChainStatus.Visibility = run?.Running == true ? Visibility.Visible : Visibility.Collapsed;
+        if (run is { Running: true }) ChainStatus.Content = Loc.F("chain.status", run.Current + 1, run.Preset.Steps.Count);
+    }
+
     private void OnDelegateResult(object? sender, RoutedEventArgs? e)
     {
         if (Selected is { } session && _delegator?.Latest(session) is { } job) _ = ShowReviewResultAsync(session, job, fromAuto: false);

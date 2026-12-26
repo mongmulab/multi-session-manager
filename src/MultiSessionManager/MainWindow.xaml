@@ -244,6 +244,10 @@
                            Margin="12,0,0,0" Visibility="Collapsed" AutomationProperties.Name="{l:T usage.heading}" />
                 <Button x:Name="UpdateStatus" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Height="20" Width="Auto" Padding="6,0" Margin="10,0,0,0"
                         FontFamily="{StaticResource UiFont}" FontSize="11" Foreground="{StaticResource AccentBrush}" Click="OnUpdateStatus" Visibility="Collapsed" />
+                <!-- 작업 사슬이 돌면 보인다. 누르면 멈춘다. -->
+                <Button x:Name="ChainStatus" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Height="20" Width="Auto" Padding="6,0" Margin="10,0,0,0"
+                        FontFamily="{StaticResource UiFont}" FontSize="11" Foreground="#C297F0" Click="OnChainStop" Visibility="Collapsed"
+                        ToolTip="{l:T chain.statusTip}" />
                 <!-- 맡긴 리뷰가 돌거나 자동 반복이 켜져 있으면 보인다. 누르면 모두 멈춘다. -->
                 <Button x:Name="DelegateStatus" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Height="20" Width="Auto" Padding="6,0" Margin="10,0,0,0"
                         FontFamily="{StaticResource UiFont}" FontSize="11" Foreground="#C297F0" Click="OnDelegateStopAll" Visibility="Collapsed"

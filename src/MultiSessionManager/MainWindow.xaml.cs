@@ -58,6 +58,7 @@ public partial class MainWindow : Window
     // 다른 에이전트에게 리뷰 맡기기. CLI 가 하나도 없으면 null.
     private readonly Delegation.Delegator? _delegator;
     private readonly Delegation.SessionRelay? _relay;
+    private readonly Delegation.ChainRunner? _chains;
     private readonly Pty.ProcessJob? _delegateJob;
 
     public MainWindow()
@@ -142,6 +143,9 @@ public partial class MainWindow : Window
                 s => Delegation.Delegator.CanReturn(s) && _delegator?.IsAuto(s) != true,
                 (s, text) => s.PasteAndSubmitAsync(text, TimeSpan.FromMilliseconds(400)));
             _relay.Sent += (from, to, _) => SetStatus(Loc.F("relay.statusSent", from.Title, to.Title));
+            _chains = new Delegation.ChainRunner(_relay, Find);
+            _chains.StepStarted += OnChainStep;
+            _chains.Finished += OnChainFinished;
             WireBridge();
             foreach (var session in _manager.Sessions)
             {
@@ -424,7 +428,7 @@ public partial class MainWindow : Window
         if (_delegator is not null && before == AgentActivity.Working && session.Activity is AgentActivity.Waiting or AgentActivity.Failed)
             _ = _delegator.OnTurnEndedAsync(session, session.Activity == AgentActivity.Failed);
         if (_relay is not null && before == AgentActivity.Working && session.Activity is AgentActivity.Waiting or AgentActivity.Failed)
-            _ = _relay.OnTurnEndedAsync(session);
+            _ = _relay.OnTurnEndedAsync(session, failed: session.Activity == AgentActivity.Failed);
         // 턴이 끝나거나 확인을 기다리면 그 사이 바뀐 파일을 다시 센다.
         if (activity is AgentActivity.Waiting or AgentActivity.NeedsInput) _ = RefreshChangedAsync(session);
         // 지금 보고 있는 세션이 아니면 표시를 남긴다. 보는 순간 지운다.
@@ -658,6 +662,9 @@ public partial class MainWindow : Window
         }
         if (Selected is { } forPreset)
             items.Add(new PaletteItem("\uE734", Loc.T("preset.save"), forPreset.Title, "", "preset save", () => OnSavePreset(this, new RoutedEventArgs())));
+        items.Add(new PaletteItem("\uE8AB", Loc.T("chain.menu").TrimEnd('…'), "", "", "chain pipeline workflow orchestrate", OpenChains));
+        if (_chains?.IsRunning == true)
+            items.Add(new PaletteItem("\uE71A", Loc.T("chain.stopMenu"), _chains.Current!.Preset.Name, "", "chain stop", () => _chains.Stop()));
         items.Add(new PaletteItem("\uE7BE", Loc.T("appmenu.learn"), "", "", "learn help tips shortcuts", OpenLearn));
         items.Add(new PaletteItem("\uE895", Loc.T("update.check"), AppVersion, "", "update version release", () => _ = CheckForUpdatesAsync(manual: true)));
         items.Add(new PaletteItem("\uE721", Loc.T("search.name"), "", "Ctrl+F", "search find filter", () => { SearchBox.Focus(); SearchBox.SelectAll(); }));
@@ -1341,6 +1348,7 @@ public partial class MainWindow : Window
         menu.Items.Add(MenuEntry(Loc.T("appmenu.settings"), "\uE713", true, (_, _) => OpenSettings()));
         menu.Items.Add(MenuEntry(Loc.T("appmenu.environment"), "\uE9D9", true, (_, _) => ShowEnvironment(welcome: false)));
         menu.Items.Add(MenuEntry(Loc.T("appmenu.feedback"), "\uED15", true, (_, _) => OpenFeedback()));
+        menu.Items.Add(MenuEntry(Loc.T("chain.menu"), "\uE8AB", true, (_, _) => OpenChains()));
         menu.Items.Add(new Separator());
         menu.Items.Add(MenuEntry(Loc.T("appmenu.guide"), "\uE897", true,
             (_, _) => Process.Start(new ProcessStartInfo(FeedbackReport.RepoUrl + "#readme") { UseShellExecute = true })));
