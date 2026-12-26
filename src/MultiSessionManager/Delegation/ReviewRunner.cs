@@ -57,6 +57,9 @@ internal static class ReviewProcess
 {
     public sealed record Run(int ExitCode, string Stdout, string Stderr, string? Error);
 
+    internal static readonly string[] RelayVariables =
+        [DelegateMcpServer.UrlVariable, AgyPlugin.HookUrlVariable, Vault.VaultOptions.EnvVariable];
+
     public static string WorkFolder(string jobId) =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MultiSessionManager", "delegations", jobId);
 
@@ -77,6 +80,8 @@ internal static class ReviewProcess
         psi.StandardErrorEncoding = Encoding.UTF8;
         psi.WorkingDirectory = workingDirectory;
         foreach (var name in AgentProcess.StrippedVariables) psi.Environment.Remove(name);
+        // 맡은 쪽은 다시 맡기지 못한다: 리뷰 도구 · Hook 주소를 물려주지 않는다(agy 플러그인의 서버는 주소가 없으면 도구를 내놓지 않는다).
+        foreach (var name in RelayVariables) psi.Environment.Remove(name);
 
         using var process = new Process { StartInfo = psi };
         try

@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using MultiSessionManager.Localization;
 using MultiSessionManager.Sessions;
 
@@ -16,6 +18,8 @@ public sealed class DelegationJob
     public required int Files { get; init; }
     public required DelegateMode Mode { get; init; }
     public int Round { get; init; }
+    /// <summary>세션 안의 에이전트가 MCP 도구로 맡겼다. 결과 창을 저절로 열지 않고 에이전트가 가져간다.</summary>
+    public bool ByAgent { get; init; }
     public DateTimeOffset StartedAt { get; } = DateTimeOffset.Now;
     public DateTimeOffset? FinishedAt { get; set; }
     public JobState State { get; set; } = JobState.Running;
@@ -64,6 +68,11 @@ public sealed class Delegator
     private readonly Dictionary<string, AutoRun> _auto = [];
     private readonly Dictionary<string, StopReason> _stopped = [];
     private readonly Dictionary<string, CancellationTokenSource> _pendingStart = [];
+    private readonly Dictionary<string, List<DateTimeOffset>> _agentRequests = [];
+    private readonly Dictionary<string, List<TaskCompletionSource<DelegationJob>>> _waiters = [];
+
+    /// <summary>시계. 시험에서 바꾼다.</summary>
+    public Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.Now;
 
     /// <param name="runnerFor">설정의 리뷰어 이름(codex · agy · both)으로 실행기를 고른다. 맡길 때마다 다시 묻는다.</param>
     public Delegator(Func<AppSettings> settings, Func<string, IReviewRunner> runnerFor)
@@ -127,7 +136,7 @@ public sealed class Delegator
     }
 
     /// <summary>리뷰를 시작한다. 이미 돌고 있으면 false.</summary>
-    public bool Start(Session session, Preparation prep, DelegateMode mode, string? extraInstructions = null)
+    public bool Start(Session session, Preparation prep, DelegateMode mode, string? extraInstructions = null, bool byAgent = false)
     {
         var runner = Runner;
         if (_current.ContainsKey(session.Id) || !prep.HasChanges || !runner.Available) return false;
@@ -141,6 +150,7 @@ public sealed class Delegator
             Files = prep.Files,
             Mode = mode,
             Round = auto?.Round + 1 ?? 0,
+            ByAgent = byAgent,
         };
         _current[session.Id] = job;
         _stopped.Remove(session.Id);
@@ -180,6 +190,8 @@ public sealed class Delegator
         AppLog.Info($"맡기기 끝 {session.Id} {job.Id} {job.State} 지적 {outcome.Result?.Findings.Count ?? 0} {outcome.Error}");
         UpdateBadge(session);
         Finished?.Invoke(session, job);
+        if (_waiters.Remove(session.Id, out var waiters))
+            foreach (var w in waiters) w.TrySetResult(job);
         await AfterReviewAsync(session, job);
         Changed?.Invoke();
     }
@@ -346,6 +358,9 @@ public sealed class Delegator
         _latest.Remove(session.Id);
         _stopped.Remove(session.Id);
         _reviewedHash.Remove(session.Id);
+        _agentRequests.Remove(session.Id);
+        if (_waiters.Remove(session.Id, out var waiters))
+            foreach (var w in waiters) w.TrySetCanceled();
         session.DelegateText = "";
         Changed?.Invoke();
     }
@@ -366,6 +381,159 @@ public sealed class Delegator
         else text = "";
         session.DelegateText = text;
     }
+
+    // ── 에이전트가 MCP 도구로 맡기기 ──
+
+    /// <summary>
+    /// 에이전트가 맡기기 전에 사용자에게 묻는다. 시작해도 되면 덧붙일 지시문(사용자가 고친 것)을, 거절이면 null 을 돌려준다.
+    /// 저장소 허락은 이 안에서 받는다(허락하면 설정에 넣는 것까지).
+    /// </summary>
+    public delegate Task<string?> AgentConfirm(Session session, Preparation prep, string extraInstructions);
+
+    /// <summary>이 세션이 지난 한 시간에 맡긴 횟수와, 다음에 맡길 수 있게 되기까지 남은 시간.</summary>
+    public (int Used, TimeSpan Wait) AgentQuota(Session session)
+    {
+        var now = Now();
+        var list = _agentRequests.GetValueOrDefault(session.Id) ?? [];
+        list.RemoveAll(t => now - t >= TimeSpan.FromHours(1));
+        var wait = list.Count >= Options.AgentMaxPerHour ? list.Min() + TimeSpan.FromHours(1) - now : TimeSpan.Zero;
+        return (list.Count, wait);
+    }
+
+    /// <summary>
+    /// MCP 도구 호출 하나를 처리한다(UI 스레드). 답은 에이전트가 읽는 글과 오류 여부.
+    /// 허락 · 비밀값 · 횟수 · 확인을 여기서 모두 거른다. 에이전트는 저장소를 허락하거나 비밀값 경고를 넘길 수 없다.
+    /// </summary>
+    public async Task<(string Text, bool IsError)> HandleAgentAsync(Session session, string tool, JsonObject arguments, AgentConfirm confirm)
+    {
+        var options = Options;
+        if (!options.AgentTool || DelegatePolicy.Parse(options.Mode) == DelegateMode.Off) return (Loc.T("agent.off"), true);
+        switch (tool)
+        {
+            case DelegateMcpServer.RequestTool:
+                return await AgentRequestAsync(session, Text(arguments, "focus", 1000), confirm);
+            case DelegateMcpServer.StatusTool:
+                return (AgentStatus(session), false);
+            case DelegateMcpServer.ResultTool:
+                var wait = Math.Clamp(Int(arguments, "wait_seconds"), 0, DelegateMcpServer.MaxWaitSeconds);
+                return await AgentResultAsync(session, TimeSpan.FromSeconds(wait));
+            default:
+                return ("Unknown tool: " + tool, true);
+        }
+    }
+
+    private async Task<(string, bool)> AgentRequestAsync(Session session, string focus, AgentConfirm confirm)
+    {
+        var options = Options;
+        if (_current.ContainsKey(session.Id)) return (Loc.T("agent.busy"), true);
+        if (_auto.ContainsKey(session.Id)) return (Loc.T("agent.autoRunning"), true);
+        var (_, wait) = AgentQuota(session);
+        if (wait > TimeSpan.Zero) return (Loc.F("agent.quota", options.AgentMaxPerHour, Math.Max(1, (int)Math.Ceiling(wait.TotalMinutes))), true);
+        var runner = Runner;
+        if (!runner.Available) return (Loc.T("agent.noRunner"), true);
+        var prep = await PrepareAsync(session);
+        if (prep.Error == "not-git") return (Loc.T("agent.notGit"), true);
+        if (prep.Error is not null) return (Loc.F("agent.prepFailed", prep.Error), true);
+        if (!prep.HasChanges) return (Loc.T("agent.noChanges"), true);
+        var extra = string.Join("\n", new[] { options.ExtraInstructions, focus.Length == 0 ? "" : "Focus asked by the session's agent: " + focus }
+            .Where(x => x.Length > 0));
+        // 확인을 끄더라도 허락하지 않은 저장소 · 비밀값 의심은 사람이 본다.
+        if (options.AgentToolConfirm || prep.Allowed is null || prep.Secrets.Count > 0)
+        {
+            var answer = await confirm(session, prep, extra);
+            if (answer is null) return (Loc.T("agent.declined"), true);
+            extra = answer;
+            // 확인하는 동안 사용자가 직접 맡겼을 수 있다.
+            if (_current.ContainsKey(session.Id)) return (Loc.T("agent.busy"), true);
+        }
+        if (!Start(session, prep, DelegateMode.Manual, extra, byAgent: true)) return (Loc.T("agent.busy"), true);
+        _agentRequests.TryAdd(session.Id, []);
+        _agentRequests[session.Id].Add(Now());
+        return (Loc.F("agent.started", runner.DisplayName, prep.Files), false);
+    }
+
+    private string AgentStatus(Session session)
+    {
+        if (_current.TryGetValue(session.Id, out var running))
+            return Loc.F("agent.status.running", running.RunnerName, (int)(Now() - running.StartedAt).TotalSeconds);
+        if (_latest.GetValueOrDefault(session.Id) is not { } job) return Loc.T("agent.status.none");
+        return job.State switch
+        {
+            JobState.Failed => Loc.F("agent.status.failed", job.RunnerName, job.Error ?? ""),
+            JobState.Discarded => Loc.T("agent.result.discarded"),
+            JobState.Returned => Loc.F("agent.status.returned", job.RunnerName),
+            _ => Loc.F("agent.status.done", job.RunnerName, job.Result?.Findings.Count ?? 0,
+                DelegatePolicy.AtLeast(job.Result?.Findings ?? [], DelegatePolicy.ParseSeverity(Options.MinSeverity)).Count),
+        };
+    }
+
+    private async Task<(string, bool)> AgentResultAsync(Session session, TimeSpan wait)
+    {
+        if (_current.TryGetValue(session.Id, out var running))
+        {
+            if (wait <= TimeSpan.Zero) return (Loc.F("agent.result.running", (int)(Now() - running.StartedAt).TotalSeconds), false);
+            var tcs = new TaskCompletionSource<DelegationJob>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _waiters.TryAdd(session.Id, []);
+            _waiters[session.Id].Add(tcs);
+            try
+            {
+                await tcs.Task.WaitAsync(wait);
+            }
+            catch (TimeoutException)
+            {
+                _waiters.GetValueOrDefault(session.Id)?.Remove(tcs);
+                return (Loc.F("agent.result.running", (int)(Now() - running.StartedAt).TotalSeconds), false);
+            }
+            catch (TaskCanceledException)
+            {
+                return (Loc.T("agent.status.none"), true);
+            }
+        }
+        if (_latest.GetValueOrDefault(session.Id) is not { } job) return (Loc.T("agent.status.none"), true);
+        if (job.State == JobState.Discarded) return (Loc.T("agent.result.discarded"), true);
+        if (job.Result is not { } result) return (Loc.F("agent.status.failed", job.RunnerName, job.Error ?? ""), true);
+        var options = Options;
+        var min = DelegatePolicy.ParseSeverity(options.MinSeverity);
+        var picked = DelegatePolicy.AtLeast(result.Findings, min);
+        var text = picked.Count == 0
+            ? Loc.F("agent.result.none", DelegatePolicy.SeverityLabel(min, Loc.Language != "en"), result.Summary)
+            : DelegatePolicy.BuildReturnText(job.RunnerName, picked, options.MaxReturnChars, Loc.Language);
+        if (job.Error is { Length: > 0 } partial) text += "\n" + Loc.F("agent.result.partial", partial);
+        job.State = JobState.Returned;
+        AppLog.Info($"맡기기 결과를 에이전트가 가져감 {session.Id} {job.Id} {text.Length}자");
+        UpdateBadge(session);
+        Changed?.Invoke();
+        return (text, false);
+    }
+
+    private static string Text(JsonObject o, string name, int max)
+    {
+        var v = o[name] is JsonValue j && j.TryGetValue<string>(out var s) ? s.Trim() : "";
+        return v.Length > max ? v[..max] : v;
+    }
+
+    private static int Int(JsonObject o, string name) =>
+        o[name] is not JsonValue j ? 0
+        : j.TryGetValue<int>(out var i) ? i
+        : j.TryGetValue<double>(out var d) && !double.IsNaN(d) ? (int)Math.Clamp(d, int.MinValue, int.MaxValue)
+        : 0;
+
+    /// <summary>MCP 서버가 보낸 요청 본문(<c>{"tool": …, "arguments": {…}}</c>)을 읽는다.</summary>
+    public static (string Tool, JsonObject Arguments)? ParseAgentRequest(string body)
+    {
+        try
+        {
+            if (JsonNode.Parse(body) is not JsonObject o || o["tool"] is not JsonValue t || !t.TryGetValue<string>(out var tool)) return null;
+            return (tool, o["arguments"] as JsonObject is { } a ? (JsonObject)a.DeepClone() : new JsonObject());
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    public static string AgentAnswer(string text, bool isError) =>
+        new JsonObject { ["text"] = text, ["isError"] = isError }.ToJsonString();
 
     public static string ReasonText(StopReason reason) => reason switch
     {

@@ -97,6 +97,11 @@ public partial class SettingsDialog : Window
         StopFailureBox.IsChecked = o.AutoStopOnFailure;
         StopInputBox.IsChecked = o.AutoStopOnInput;
         ConfirmReturnBox.IsChecked = o.AutoConfirmReturn;
+        AgentToolBox.IsChecked = o.AgentTool;
+        AgentConfirmBox.IsChecked = o.AgentToolConfirm;
+        foreach (var n in AgentPerHourChoices) AgentPerHourBox.Items.Add(n.ToString());
+        AgentPerHourBox.SelectedIndex = Array.IndexOf(AgentPerHourChoices, AgentPerHourChoices.LastOrDefault(n => n <= o.AgentMaxPerHour, 1));
+        OnAgentToolChanged(this, new RoutedEventArgs());
         _repos.AddRange(o.Repos.Select(r => new Delegation.DelegateRepo { Path = r.Path, MaxMode = r.MaxMode }));
         ShowRepos();
         UpdateDelegateRows();
@@ -168,6 +173,15 @@ public partial class SettingsDialog : Window
         return ok;
     }
 
+    private static readonly int[] AgentPerHourChoices = [1, 2, 3, 5, 10, 20];
+
+    private void OnAgentToolChanged(object sender, RoutedEventArgs e)
+    {
+        if (AgentToolDetails is null) return;
+        AgentToolDetails.IsEnabled = AgentToolBox.IsChecked == true;
+        AgentToolDetails.Opacity = AgentToolDetails.IsEnabled ? 1 : 0.5;
+    }
+
     // 고른 리뷰어마다 실행 파일을 찾았는지 보인다. 못 찾은 것이 있으면 강조한다.
     private void OnReviewerChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -205,6 +219,9 @@ public partial class SettingsDialog : Window
         options.AutoStopOnFailure = StopFailureBox.IsChecked == true;
         options.AutoStopOnInput = StopInputBox.IsChecked == true;
         options.AutoConfirmReturn = ConfirmReturnBox.IsChecked == true;
+        options.AgentTool = AgentToolBox.IsChecked == true;
+        options.AgentToolConfirm = AgentConfirmBox.IsChecked == true;
+        options.AgentMaxPerHour = AgentPerHourChoices[Math.Max(0, AgentPerHourBox.SelectedIndex)];
         options.Repos = _repos.ToList();
         options.Normalize();
         return true;

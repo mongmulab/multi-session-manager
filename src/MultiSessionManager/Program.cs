@@ -11,6 +11,8 @@ public static class Program
     {
         if (args.Length > 0 && (args[0] == Vault.VaultOptions.Flag || args[0] == Vault.VaultOptions.EnvFlag))
             return Vault.VaultMcpServer.Main(args);
+        if (args.Length > 0 && (args[0] == Delegation.DelegateMcpServer.Flag || args[0] == Delegation.DelegateMcpServer.EnvFlag))
+            return Delegation.DelegateMcpServer.Main(args);
 
         var app = new App();
         app.InitializeComponent();

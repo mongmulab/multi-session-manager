@@ -66,17 +66,50 @@ public partial class MainWindow
         var options = App.Settings.Delegate;
         var dialog = new DelegateDialog(session.Title, _delegator.Runner.DisplayName, prep, options.ExtraInstructions) { Owner = this };
         if (dialog.ShowDialog() != true) return;
-        if (dialog.AllowedNow && prep.RepoKey is { } key)
-        {
-            var repo = new DelegateRepo { Path = key, MaxMode = "auto" };
-            options.Repos.Add(repo);
-            SaveSettings();
-            prep = prep with { Allowed = repo };
-            AppLog.Info($"외부 전송 허락 {key}");
-        }
+        if (dialog.AllowedNow) prep = AllowRepo(prep);
         // 메뉴에서 직접 맡긴 것은 수준과 상관없이 수동 작업이다(결과는 사용자가 돌려보낸다).
         if (!_delegator.Start(session, prep, DelegateMode.Manual, dialog.ExtraInstructions)) return;
         SetStatus(Loc.F("delegate.started", _delegator.Runner.DisplayName, session.Title));
+    }
+
+    /// <summary>외부 전송 허락을 설정에 넣는다. 수동 맡기기와 에이전트 요청이 같이 쓴다.</summary>
+    private Preparation AllowRepo(Preparation prep)
+    {
+        if (prep.RepoKey is not { } key) return prep;
+        var repo = new DelegateRepo { Path = key, MaxMode = "auto" };
+        App.Settings.Delegate.Repos.Add(repo);
+        SaveSettings();
+        AppLog.Info($"외부 전송 허락 {key}");
+        return prep with { Allowed = repo };
+    }
+
+    // ── 세션 안의 에이전트가 MCP 도구로 맡기기 ──
+
+    /// <summary>Hook 수신기가 부른다(수신 스레드). UI 스레드로 넘겨 처리하고 답 JSON 을 돌려준다.</summary>
+    private Task<string> OnAgentDelegateRequest(string sessionId, string body) =>
+        Dispatcher.InvokeAsync(() => HandleAgentDelegateAsync(sessionId, body)).Task.Unwrap();
+
+    private async Task<string> HandleAgentDelegateAsync(string sessionId, string body)
+    {
+        if (_delegator is null || Find(sessionId) is not { } session) return Delegator.AgentAnswer(Loc.T("agent.noSession"), true);
+        if (Delegator.ParseAgentRequest(body) is not var (tool, arguments)) return Delegator.AgentAnswer("Bad request", true);
+        var (text, isError) = await _delegator.HandleAgentAsync(session, tool, arguments, ConfirmAgentAsync);
+        AppLog.Info($"에이전트 맡기기 요청 {session.Id} {tool} {(isError ? "거절" : "처리")} {text.Length}자");
+        if (tool == Delegation.DelegateMcpServer.RequestTool && !isError) SetStatus(Loc.F("agent.statusStarted", session.Title, _delegator.Runner.DisplayName));
+        return Delegator.AgentAnswer(text, isError);
+    }
+
+    // 에이전트의 요청을 사람이 확인한다. 트레이에 숨어 있으면 창을 다시 띄운다(확인 창이 안 보이면 요청이 멈춘 채로 남는다).
+    private async Task<string?> ConfirmAgentAsync(Session session, Preparation prep, string extra)
+    {
+        if (_delegator is null) return null;
+        if (!IsLooking) _tray?.Notify(session.Title, Loc.T("agent.notifyAsk"), session.Id);
+        if (!IsVisible || WindowState == WindowState.Minimized) ShowFromTray();
+        await System.Windows.Threading.Dispatcher.Yield();
+        var dialog = new DelegateDialog(session.Title, _delegator.Runner.DisplayName, prep, extra, byAgent: true) { Owner = this };
+        if (dialog.ShowDialog() != true) return null;
+        if (dialog.AllowedNow) AllowRepo(prep);
+        return dialog.ExtraInstructions;
     }
 
     private void OnDelegateResult(object? sender, RoutedEventArgs? e)
@@ -137,6 +170,14 @@ public partial class MainWindow
     private void OnDelegateFinished(Session session, DelegationJob job)
     {
         if (job.Mode == DelegateMode.Auto && job.Result is not null) return; // 자동 반복 중에는 멈출 때만 알린다.
+        if (job.ByAgent)
+        {
+            // 에이전트가 맡긴 것은 에이전트가 review_result 로 가져간다. 창을 열거나 알리지 않고 상태줄에만 적는다.
+            SetStatus($"{session.Title}: " + (job.Result is { } done
+                ? Loc.F("delegate.notifyDone", job.RunnerName, done.Findings.Count, DelegatePolicy.AtLeast(done.Findings, DelegatePolicy.ParseSeverity(App.Settings.Delegate.MinSeverity)).Count)
+                : Loc.F("delegate.notifyFailed", job.RunnerName, job.Error ?? "")));
+            return;
+        }
         var min = DelegatePolicy.ParseSeverity(App.Settings.Delegate.MinSeverity);
         var body = job.Result is { } r
             ? Loc.F("delegate.notifyDone", job.RunnerName, r.Findings.Count, DelegatePolicy.AtLeast(r.Findings, min).Count)

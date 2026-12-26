@@ -118,6 +118,22 @@
             <CheckBox x:Name="ConfirmReturnBox" Content="{l:T dset.confirmReturn}" Foreground="{StaticResource TextBrush}" Margin="0,6,0,0" />
             <TextBlock Text="{l:T dset.autoNever}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0" />
 
+            <TextBlock Text="{l:T dset.agentHeading}" FontWeight="SemiBold" Margin="0,14,0,2" />
+            <TextBlock Text="{l:T dset.agentHint}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4" />
+            <CheckBox x:Name="AgentToolBox" Content="{l:T dset.agentTool}" Foreground="{StaticResource TextBrush}" Margin="0,4,0,0" Checked="OnAgentToolChanged" Unchecked="OnAgentToolChanged" />
+            <StackPanel x:Name="AgentToolDetails" Margin="20,0,0,0">
+                <CheckBox x:Name="AgentConfirmBox" Content="{l:T dset.agentConfirm}" Foreground="{StaticResource TextBrush}" Margin="0,6,0,0" />
+                <TextBlock Text="{l:T dset.agentConfirmHint}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="20,2,0,0" />
+                <Grid Margin="0,6,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="110" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{l:T dset.agentPerHour}" VerticalAlignment="Center" />
+                    <ComboBox x:Name="AgentPerHourBox" Grid.Column="1" Margin="0,2" AutomationProperties.Name="{l:T dset.agentPerHour}" />
+                </Grid>
+            </StackPanel>
+
             <TextBlock Text="{l:T dset.reposHeading}" FontWeight="SemiBold" Margin="0,14,0,2" />
             <TextBlock Text="{l:T dset.reposHint}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6" />
             <StackPanel x:Name="RepoRows" />

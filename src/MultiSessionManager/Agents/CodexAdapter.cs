@@ -23,6 +23,9 @@ public sealed class CodexAdapter : IAgentAdapter
     /// <summary>세션마다 vault 를 붙일지 정한다. null 을 돌려주면 붙이지 않는다.</summary>
     public Func<SessionRecord, Vault.VaultOptions?>? Vault { get; set; }
 
+    /// <summary>세션마다 리뷰 맡기기 MCP 도구를 붙일지 정한다. 앱 수신기 주소를 돌려주면 붙이고, null 이면 붙이지 않는다.</summary>
+    public Func<SessionRecord, string?>? ReviewUrl { get; set; }
+
     /// <summary>vault MCP 서버로 띄울 실행 파일(이 앱).</summary>
     public string? VaultExecutable { get; set; } = global::MultiSessionManager.Vault.VaultLaunch.AppExecutable;
 
@@ -81,6 +84,8 @@ public sealed class CodexAdapter : IAgentAdapter
         args.AddRange(CodexNotifications.Arguments);
         if (Vault?.Invoke(session) is { } vault && VaultExecutable is { } exe)
             args.AddRange(global::MultiSessionManager.Vault.VaultLaunch.CodexArguments(exe, vault));
+        if (ReviewUrl?.Invoke(session) is { } reviewUrl && VaultExecutable is { } app)
+            args.AddRange(global::MultiSessionManager.Delegation.ReviewLaunch.CodexArguments(app, reviewUrl));
         args.AddRange(BuildArguments(session, resumes));
         return new AgentLaunch(AgentProcess.StartInfo(_executable, args, session.WorkingDirectory, env, columns, rows), resumes);
     }

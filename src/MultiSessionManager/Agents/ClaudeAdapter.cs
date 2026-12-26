@@ -29,6 +29,9 @@ public sealed class ClaudeAdapter : IAgentAdapter
     /// <summary>세션마다 vault 를 붙일지 정한다. null 을 돌려주면 붙이지 않는다.</summary>
     public Func<SessionRecord, Vault.VaultOptions?>? Vault { get; set; }
 
+    /// <summary>세션마다 리뷰 맡기기 MCP 도구를 붙일지 정한다. 앱 수신기 주소를 돌려주면 붙이고, null 이면 붙이지 않는다.</summary>
+    public Func<SessionRecord, string?>? ReviewUrl { get; set; }
+
     /// <summary>vault MCP 서버로 띄울 실행 파일(이 앱).</summary>
     public string? VaultExecutable { get; set; } = global::MultiSessionManager.Vault.VaultLaunch.AppExecutable;
 
@@ -112,12 +115,17 @@ public sealed class ClaudeAdapter : IAgentAdapter
             File.WriteAllText(path, HookSettingsJson(Hooks.UrlFor(session.Id), script));
             args.AddRange(["--settings", path]);
         }
-        if (Vault?.Invoke(session) is { } vault && VaultExecutable is { } exe)
+        var vault = Vault?.Invoke(session);
+        var reviewUrl = ReviewUrl?.Invoke(session);
+        if ((vault is not null || reviewUrl is not null) && VaultExecutable is { } exe)
         {
             Directory.CreateDirectory(HookSettingsDirectory);
             var config = Path.Combine(HookSettingsDirectory, session.Id + ".mcp.json");
-            File.WriteAllText(config, global::MultiSessionManager.Vault.VaultLaunch.ClaudeConfigJson(exe, vault));
-            args.AddRange(global::MultiSessionManager.Vault.VaultLaunch.ClaudeArguments(config, vault));
+            File.WriteAllText(config, global::MultiSessionManager.Delegation.ReviewLaunch.ClaudeConfigJson(exe, vault, reviewUrl));
+            args.AddRange(vault is not null
+                ? global::MultiSessionManager.Vault.VaultLaunch.ClaudeArguments(config, vault)
+                : ["--mcp-config", config]);
+            if (reviewUrl is not null) args.AddRange(global::MultiSessionManager.Delegation.ReviewLaunch.ClaudeAllowedTools);
         }
         return new AgentLaunch(AgentProcess.StartInfo(_executable, args, session.WorkingDirectory, env, columns, rows), resumes);
     }

@@ -97,6 +97,14 @@ public partial class MainWindow : Window
                     // 앱을 옮겼을 수 있어 켤 때마다 플러그인의 실행 파일 경로를 새로 쓴다.
                     if (App.Settings.AgyPlugin) ApplyAgyPlugin(true, quiet: true);
                 }
+                // 세션 안의 에이전트가 리뷰를 맡기는 MCP 도구. 설정에서 켠 경우만, 띄울 때마다 다시 본다.
+                var hooks = _hooks;
+                Func<Sessions.SessionRecord, string?> reviewUrl = s =>
+                    Delegation.ReviewLaunch.Enabled(App.Settings.Delegate) ? hooks.DelegateUrlFor(s.Id) : null;
+                if (claude is not null) claude.ReviewUrl = reviewUrl;
+                if (router.For("codex") is CodexAdapter codexAdapter) codexAdapter.ReviewUrl = reviewUrl;
+                if (router.For("agy") is AgyAdapter agyAdapter) agyAdapter.ReviewUrl = reviewUrl;
+                _hooks.DelegateHandler = OnAgentDelegateRequest;
                 AppLog.Info($"Hook 수신 127.0.0.1:{_hooks.Port}");
             }
             catch (Exception ex)
