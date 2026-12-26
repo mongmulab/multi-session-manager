@@ -82,6 +82,20 @@ public sealed class Session : INotifyPropertyChanged
     }
     private int _changedFiles;
 
+    private string _delegateText = "";
+
+    /// <summary>맡기기 표시(리뷰 중 · 리뷰 3건 · 자동 1/2 등). 비어 있으면 숨긴다.</summary>
+    public string DelegateText
+    {
+        get => _delegateText;
+        set
+        {
+            if (_delegateText == value) return;
+            _delegateText = value;
+            OnPropertyChanged();
+        }
+    }
+
     public string ChangedText => _changedFiles > 0 ? Localization.Loc.F("list.changed", _changedFiles) : "";
 
     // 화면 읽기 프로그램이 목록 항목 이름으로 읽는 값. 없으면 형식 이름(MultiSessionManager.Sessions.Session)을 읽는다.
@@ -258,10 +272,59 @@ public sealed class Session : INotifyPropertyChanged
         ThreadPool.QueueUserWorkItem(_ => process.Dispose());
     }
 
+    /// <summary>사용자가 이 세션에 글이나 Enter 를 쳤다(포커스 보고 같은 제어 순서는 빼고). UI 스레드에서 불린다.</summary>
+    public event Action<Session>? UserTyped;
+
+    private int _pendingChars;
+
+    /// <summary>
+    /// 입력칸에 아직 보내지 않은 글이 있을 것 같은지. 친 글자 수를 세고 Enter · Esc · Ctrl+C · Ctrl+U 에서 비운다.
+    /// 화면을 읽지 않고 키만 세므로 어림값이다. 맡기기가 결과를 넣어도 되는지 볼 때 쓴다(모르면 넣지 않는 쪽).
+    /// </summary>
+    public bool HasPendingInput => _pendingChars > 0;
+
+    internal static int CountPending(int current, string input, bool confirming)
+    {
+        if (input is "\u001b" or "\u0003" or "\u0015") return 0;
+        // 확인 화면에서 누른 키(1 · y 등)는 입력칸에 남지 않는다.
+        if (confirming) return 0;
+        if (input.StartsWith('\u001b')) return current;
+        var count = current;
+        foreach (var c in input)
+        {
+            if (c == '\r') count = 0;
+            else if (c is '\u007f' or '\b') count = Math.Max(0, count - 1);
+            else if (c >= ' ') count++;
+        }
+        return count;
+    }
+
+    /// <summary>
+    /// 맡기기 결과를 입력칸에 붙여 넣고 보낸다. bracketed paste 로 감싸 여러 줄이 중간에 전송되지 않게 하고,
+    /// Enter 는 붙여넣기가 자리 잡은 뒤 따로 보낸다. 사용자가 친 것이 아니므로 UserTyped 는 올리지 않는다.
+    /// </summary>
+    public async Task<bool> PasteAndSubmitAsync(string text, TimeSpan settle)
+    {
+        if (_process is null || Status != SessionStatus.Running) return false;
+        _process.Write(PasteSequence(text));
+        await Task.Delay(settle);
+        if (_process is null) return false;
+        _process.Write("\r");
+        _pendingChars = 0;
+        Activity = AgentActivity.Working;
+        return true;
+    }
+
+    /// <summary>bracketed paste 로 감싼 글. 줄바꿈은 터미널 붙여넣기와 같이 \r 로 맞춘다(terminal.js 의 term.paste 와 같다).</summary>
+    public static string PasteSequence(string text) =>
+        "\u001b[200~" + text.Replace("\r\n", "\n").Replace('\n', '\r') + "\u001b[201~";
+
     public void Write(string text)
     {
         _process?.Write(text);
         if (Status != SessionStatus.Running) return;
+        _pendingChars = CountPending(_pendingChars, text, Activity == AgentActivity.NeedsInput);
+        if (!text.StartsWith('\u001b') || text == "\u001b") UserTyped?.Invoke(this);
         if (_notifications is null)
         {
             Activity = AfterInput(Activity, text);

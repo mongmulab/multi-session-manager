@@ -19,6 +19,17 @@
             <MenuItem Header="{l:T preset.save}" Click="OnSavePreset" Icon="&#xE734;" />
             <MenuItem Tag="worktree" Header="{l:T worktree.menu}" Click="OnNewWorktree" Icon="&#xE8B7;" />
             <MenuItem Tag="diff" Header="{l:T diff.menu}" Click="OnShowDiff" Icon="&#xE81C;" />
+            <!-- 다른 에이전트에게 리뷰 맡기기. 설정에서 끄면 모두 숨긴다. -->
+            <MenuItem Tag="delegate" Header="{l:T delegate.menu}" Click="OnDelegate" Icon="&#xE8F2;" />
+            <MenuItem Tag="delegateResult" Header="{l:T delegate.menuResult}" Click="OnDelegateResult" />
+            <MenuItem Tag="delegateCancel" Header="{l:T delegate.menuCancel}" Click="OnDelegateCancel" />
+            <MenuItem Tag="delegateMode" Header="{l:T delegate.menuMode}">
+                <MenuItem Tag="" Header="{l:T delegate.mode.default}" Click="OnDelegateMode" IsCheckable="True" />
+                <MenuItem Tag="off" Header="{l:T delegate.mode.off}" Click="OnDelegateMode" IsCheckable="True" />
+                <MenuItem Tag="manual" Header="{l:T delegate.mode.manual}" Click="OnDelegateMode" IsCheckable="True" />
+                <MenuItem Tag="semi" Header="{l:T delegate.mode.semi}" Click="OnDelegateMode" IsCheckable="True" />
+                <MenuItem Tag="auto" Header="{l:T delegate.mode.auto}" Click="OnDelegateMode" IsCheckable="True" />
+            </MenuItem>
             <Separator />
             <MenuItem Header="{l:T menu.close}" Click="OnClose" Icon="&#xE711;" InputGestureText="Del" />
         </ContextMenu>
@@ -114,6 +125,8 @@
                                     <Ellipse DockPanel.Dock="Left" Width="2" Height="2" Margin="6,1,6,0" Fill="{StaticResource MutedTextBrush}" VerticalAlignment="Center" />
                                     <TextBlock DockPanel.Dock="Left" Text="{Binding AgentLabel}" FontSize="11" Foreground="{StaticResource MutedTextBrush}" VerticalAlignment="Center" />
                                     <TextBlock x:Name="VaultBadge" DockPanel.Dock="Left" Text="{Binding VaultLabel}" Margin="6,0,0,0" FontSize="11" Foreground="#7FA7D9" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="DelegateBadge" DockPanel.Dock="Left" Text="{Binding DelegateText}" Margin="6,0,0,0" FontSize="11" Foreground="#C297F0" VerticalAlignment="Center"
+                                               Cursor="Hand" MouseLeftButtonUp="OnDelegateBadgeClick" ToolTip="{l:T delegate.badgeTip}" />
                                     <Ellipse DockPanel.Dock="Left" Width="2" Height="2" Margin="6,1,6,0" Fill="{StaticResource MutedTextBrush}" VerticalAlignment="Center" />
                                     <TextBlock Text="{Binding WorkingDirectory}" Foreground="{StaticResource MutedTextBrush}" FontSize="11" VerticalAlignment="Center"
                                                TextTrimming="CharacterEllipsis" ToolTip="{Binding WorkingDirectory}" />
@@ -158,6 +171,9 @@
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding VaultLabel}" Value="">
                                     <Setter TargetName="VaultBadge" Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding DelegateText}" Value="">
+                                    <Setter TargetName="DelegateBadge" Property="Visibility" Value="Collapsed" />
                                 </DataTrigger>
                             </DataTemplate.Triggers>
                         </DataTemplate>
@@ -228,6 +244,10 @@
                            Margin="12,0,0,0" Visibility="Collapsed" AutomationProperties.Name="{l:T usage.heading}" />
                 <Button x:Name="UpdateStatus" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Height="20" Width="Auto" Padding="6,0" Margin="10,0,0,0"
                         FontFamily="{StaticResource UiFont}" FontSize="11" Foreground="{StaticResource AccentBrush}" Click="OnUpdateStatus" Visibility="Collapsed" />
+                <!-- 맡긴 리뷰가 돌거나 자동 반복이 켜져 있으면 보인다. 누르면 모두 멈춘다. -->
+                <Button x:Name="DelegateStatus" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Height="20" Width="Auto" Padding="6,0" Margin="10,0,0,0"
+                        FontFamily="{StaticResource UiFont}" FontSize="11" Foreground="#C297F0" Click="OnDelegateStopAll" Visibility="Collapsed"
+                        ToolTip="{l:T delegate.stopAllTip}" />
                 <Button x:Name="VaultStatus" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Height="20" Width="Auto" Padding="6,0" Margin="10,0,0,0"
                         FontFamily="{StaticResource UiFont}" FontSize="11" Click="OnVaultStatus" Visibility="Collapsed" />
                 <TextBlock x:Name="StatusBar" Foreground="{StaticResource SubtleTextBrush}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />

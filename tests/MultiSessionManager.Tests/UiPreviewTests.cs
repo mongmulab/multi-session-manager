@@ -33,6 +33,8 @@ public sealed class UiPreviewTests
         Fake(sessions[2], SessionStatus.Running, AgentActivity.NeedsInput, attention: true);
         Fake(sessions[3], SessionStatus.Running, AgentActivity.Unknown);
         Fake(sessions[4], SessionStatus.Failed, AgentActivity.Unknown, detail: "(2)");
+        sessions[0].DelegateText = "리뷰 3건";
+        sessions[1].DelegateText = "자동 리뷰 1/2";
         window.SessionList.SelectedIndex = 0;
         Pump();
         Save((FrameworkElement)window.Content, 1500, 860, "main.png");
@@ -48,6 +50,27 @@ public sealed class UiPreviewTests
         var window = new MainWindow();
         Pump();
         Save((FrameworkElement)window.Content, 1100, 640, "empty.png");
+    });
+
+    [UiPreviewFact]
+    public void Delegate_dialogs() => OnSta(() =>
+    {
+        var prep = new Delegation.Preparation(@"D:\work\shop", "+x\n", "h", 4, false,
+            [new Delegation.SecretHit("config/app.yml", 12, "password"), new Delegation.SecretHit(".env", 0, "file")], null, null);
+        Save((FrameworkElement)new DelegateDialog("API 서버", "Codex · agy", prep, "보안 위주로 봐 주세요").Content, 560, 720, "delegate.png");
+        var job = new Delegation.DelegationJob { SessionId = "s", Runner = "both", RunnerName = "Codex · agy", DiffHash = "h", Files = 4, Mode = Delegation.DelegateMode.Manual };
+        job.Result = new Delegation.ReviewResult("변경분에서 예외 처리 문제 3건을 확인했습니다.",
+        [
+            new(Delegation.Severity.High, "src/Order.cs", 42, "주문 금액이 0일 때 0으로 나눔", "할인율 계산에서 total 이 0이면 DivideByZeroException 이 납니다. 앞에서 막아야 합니다.", "Codex"),
+            new(Delegation.Severity.Medium, "src/Cart.cs", 17, "빈 장바구니 처리 누락", "items 가 비었을 때 First() 가 예외를 던집니다.", "agy"),
+            new(Delegation.Severity.Low, "src/Cart.cs", 30, "쓰지 않는 변수", "temp 는 쓰이지 않습니다.", "agy"),
+        ]);
+        job.OutputFolder = Path.GetTempPath();
+        Save((FrameworkElement)new ReviewResultDialog("API 서버", job, Delegation.Severity.Medium, 8000, () => false).Content, 760, 640, "review.png");
+        var settings = new SettingsDialog(new AppSettings { Delegate = { Reviewer = "both", Repos = [new() { Path = @"D:\work\shop", MaxMode = "auto" }] } }, @"C:\Users\me\sessions.json");
+        var body = (FrameworkElement)((ScrollViewer)settings.Content).Content;
+        ((ScrollViewer)settings.Content).Content = null;
+        Save(body, 540, 2300, "settings-delegate.png");
     });
 
     [UiPreviewFact]

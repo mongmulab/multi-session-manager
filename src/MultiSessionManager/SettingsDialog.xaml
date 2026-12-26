@@ -57,6 +57,74 @@
         <CheckBox x:Name="NotifyDoneBox" Content="{l:T tray.notifyDone}" Foreground="{StaticResource TextBrush}" Margin="20,6,0,0" />
         <TextBlock Text="{l:T tray.hint}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="20,2,0,0" />
 
+        <!-- 다른 에이전트에게 리뷰 맡기기: 기본 수준 · 리뷰 · 자동 반복 · 외부 전송을 허락한 저장소 -->
+        <TextBlock Text="{l:T dset.heading}" FontWeight="SemiBold" Margin="0,20,0,2" />
+        <TextBlock Text="{l:T dset.hint}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6" />
+        <StackPanel Orientation="Horizontal">
+            <RadioButton x:Name="DelegateOff" GroupName="delegate" Content="{l:T delegate.mode.off}" Foreground="{StaticResource TextBrush}" Margin="0,0,18,0" Checked="OnDelegateModeChanged" />
+            <RadioButton x:Name="DelegateManual" GroupName="delegate" Content="{l:T delegate.mode.manual}" Foreground="{StaticResource TextBrush}" Margin="0,0,18,0" Checked="OnDelegateModeChanged" />
+            <RadioButton x:Name="DelegateSemi" GroupName="delegate" Content="{l:T delegate.mode.semi}" Foreground="{StaticResource TextBrush}" Checked="OnDelegateModeChanged" />
+        </StackPanel>
+        <TextBlock x:Name="DelegateModeHint" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
+        <StackPanel x:Name="DelegateDetails">
+            <Grid Margin="0,8,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="200" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{l:T dset.reviewerPick}" VerticalAlignment="Center" />
+                <ComboBox x:Name="ReviewerBox" Grid.Column="1" Margin="0,2" SelectionChanged="OnReviewerChanged" AutomationProperties.Name="{l:T dset.reviewerPick}" />
+            </Grid>
+            <TextBlock x:Name="ReviewerInfo" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" />
+            <Grid Margin="0,8,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="110" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+                </Grid.RowDefinitions>
+                <TextBlock Text="{l:T dset.timeout}" VerticalAlignment="Center" />
+                <TextBox x:Name="ReviewTimeoutBox" Grid.Column="1" Margin="0,2" AutomationProperties.Name="{l:T dset.timeout}" />
+                <TextBlock Grid.Row="1" Text="{l:T dset.minSeverity}" VerticalAlignment="Center" />
+                <ComboBox x:Name="MinSeverityBox" Grid.Row="1" Grid.Column="1" Margin="0,2" AutomationProperties.Name="{l:T dset.minSeverity}" />
+                <TextBlock Grid.Row="2" Text="{l:T dset.maxChars}" VerticalAlignment="Center" />
+                <TextBox x:Name="MaxCharsBox" Grid.Row="2" Grid.Column="1" Margin="0,2" AutomationProperties.Name="{l:T dset.maxChars}" />
+                <TextBlock Grid.Row="3" Text="{l:T dset.startDelay}" VerticalAlignment="Center" />
+                <TextBox x:Name="StartDelayBox" Grid.Row="3" Grid.Column="1" Margin="0,2" AutomationProperties.Name="{l:T dset.startDelay}" />
+            </Grid>
+            <TextBlock Text="{l:T dset.extra}" Margin="0,8,0,4" />
+            <TextBox x:Name="DelegateExtraBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="44" MaxHeight="100" VerticalScrollBarVisibility="Auto"
+                     AutomationProperties.Name="{l:T dset.extra}" />
+
+            <TextBlock Text="{l:T dset.autoHeading}" FontWeight="SemiBold" Margin="0,14,0,2" />
+            <TextBlock Text="{l:T dset.autoHint}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4" />
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="110" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition /><RowDefinition />
+                </Grid.RowDefinitions>
+                <TextBlock Text="{l:T dset.maxRounds}" VerticalAlignment="Center" />
+                <ComboBox x:Name="MaxRoundsBox" Grid.Column="1" Margin="0,2" AutomationProperties.Name="{l:T dset.maxRounds}" />
+                <TextBlock Grid.Row="1" Text="{l:T dset.timeLimit}" VerticalAlignment="Center" />
+                <TextBox x:Name="AutoTimeBox" Grid.Row="1" Grid.Column="1" Margin="0,2" AutomationProperties.Name="{l:T dset.timeLimit}" />
+            </Grid>
+            <CheckBox x:Name="StopRepeatBox" Content="{l:T dset.stopRepeat}" Foreground="{StaticResource TextBrush}" Margin="0,6,0,0" />
+            <CheckBox x:Name="StopFailureBox" Content="{l:T dset.stopFailure}" Foreground="{StaticResource TextBrush}" Margin="0,6,0,0" />
+            <CheckBox x:Name="StopInputBox" Content="{l:T dset.stopInput}" Foreground="{StaticResource TextBrush}" Margin="0,6,0,0" />
+            <CheckBox x:Name="ConfirmReturnBox" Content="{l:T dset.confirmReturn}" Foreground="{StaticResource TextBrush}" Margin="0,6,0,0" />
+            <TextBlock Text="{l:T dset.autoNever}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0" />
+
+            <TextBlock Text="{l:T dset.reposHeading}" FontWeight="SemiBold" Margin="0,14,0,2" />
+            <TextBlock Text="{l:T dset.reposHint}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6" />
+            <StackPanel x:Name="RepoRows" />
+            <Button Content="{l:T dset.addRepo}" HorizontalAlignment="Left" MinWidth="110" Margin="0,4,0,0" Click="OnAddRepo" />
+            <TextBlock x:Name="RepoError" Foreground="{StaticResource FailedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed" />
+        </StackPanel>
+
         <TextBlock Text="{l:T update.heading}" FontWeight="SemiBold" Margin="0,20,0,6" />
         <CheckBox x:Name="UpdateBox" Content="{l:T update.auto}" Foreground="{StaticResource TextBrush}" />
         <TextBlock Text="{l:T update.autoHint}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="20,2,0,0" />
