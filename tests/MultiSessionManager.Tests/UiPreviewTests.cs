@@ -67,10 +67,51 @@ public sealed class UiPreviewTests
         ]);
         job.OutputFolder = Path.GetTempPath();
         Save((FrameworkElement)new ReviewResultDialog("API 서버", job, Delegation.Severity.Medium, 8000, () => false).Content, 760, 640, "review.png");
-        var settings = new SettingsDialog(new AppSettings { Delegate = { Reviewer = "all", AgentTool = true, Repos = [new() { Path = @"D:\work\shop", MaxMode = "auto" }] } }, @"C:\Users\me\sessions.json");
+        var settings = new SettingsDialog(new AppSettings { Delegate = { Reviewer = "all", AgentTool = true, SessionTool = true, Repos = [new() { Path = @"D:\work\shop", MaxMode = "auto" }] } }, @"C:\Users\me\sessions.json");
         var body = (FrameworkElement)((ScrollViewer)settings.Content).Content;
         ((ScrollViewer)settings.Content).Content = null;
         Save(body, 540, 2300, "settings-delegate.png");
+    });
+
+    [UiPreviewFact]
+    public void Chain_dialog() => OnSta(() =>
+    {
+        var sessions = new List<Sessions.Session>
+        {
+            new(new Sessions.SessionRecord { Title = "API 서버", Agent = "claude", WorkingDirectory = @"D:\work\api" }),
+            new(new Sessions.SessionRecord { Title = "시험 작성", Agent = "codex", WorkingDirectory = @"D:\work\api" }),
+            new(new Sessions.SessionRecord { Title = "문서", Agent = "agy", WorkingDirectory = @"D:\work\api" }),
+        };
+        var saved = new List<Delegation.ChainPreset>
+        {
+            new()
+            {
+                Name = "구현 → 시험 → 문서",
+                Steps =
+                [
+                    new() { SessionId = sessions[0].Id, Instruction = "parser.cs 에 Parse() 를 만들어 주세요. 빈 줄과 주석은 건너뜁니다." },
+                    new() { SessionId = sessions[1].Id, Instruction = "앞 단계가 만든 Parse() 의 단위 시험을 써 주세요." },
+                    new() { SessionId = "old", Instruction = "README 의 사용법을 고쳐 주세요." },
+                ],
+            },
+        };
+        Save((FrameworkElement)new ChainDialog(saved, sessions, running: false).Content, 620, 640, "chain.png");
+    });
+
+    [UiPreviewFact]
+    public void Contest_windows() => OnSta(() =>
+    {
+        Save((FrameworkElement)new ContestDialog(@"D:\work\api", ["claude", "codex", "agy"], "race-1226-1300").Content, 560, 520, "contest.png");
+        var contest = new Delegation.Contest { Name = "race-1226-1300", Task = "parser.cs 에 Parse() 를 만들고 빈 줄과 주석은 건너뛰게 해 주세요.", Root = @"D:\work\api" };
+        var sessions = new List<Sessions.Session>();
+        foreach (var (kind, state, changed) in new[] { ("claude", Delegation.ContestantState.Done, 3), ("codex", Delegation.ContestantState.Working, 1), ("agy", Delegation.ContestantState.Failed, 0) })
+        {
+            var s = new Sessions.Session(new Sessions.SessionRecord { Title = kind, Agent = kind, WorkingDirectory = @"D:\work\api-worktrees\race-" + kind }) { ChangedFiles = changed };
+            sessions.Add(s);
+            contest.Contestants.Add(new Delegation.Contestant { Kind = kind, SessionId = s.Id, Folder = s.WorkingDirectory, Branch = "msm/race-1226-1300-" + kind, State = state });
+        }
+        sessions[0].DelegateText = "리뷰 2건";
+        Save((FrameworkElement)new ContestBoard(contest, id => sessions.FirstOrDefault(x => x.Id == id)).Content, 640, 420, "contest-board.png");
     });
 
     [UiPreviewFact]

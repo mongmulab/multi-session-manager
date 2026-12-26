@@ -133,6 +133,19 @@
                     <ComboBox x:Name="AgentPerHourBox" Grid.Column="1" Margin="0,2" AutomationProperties.Name="{l:T dset.agentPerHour}" />
                 </Grid>
             </StackPanel>
+            <CheckBox x:Name="SessionToolBox" Content="{l:T dset.sessionTool}" Foreground="{StaticResource TextBrush}" Margin="0,8,0,0" Checked="OnSessionToolChanged" Unchecked="OnSessionToolChanged" />
+            <TextBlock Text="{l:T dset.sessionHint}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="20,2,0,0" />
+            <StackPanel x:Name="SessionToolDetails" Margin="20,0,0,0">
+                <CheckBox x:Name="SessionConfirmBox" Content="{l:T dset.sessionConfirm}" Foreground="{StaticResource TextBrush}" Margin="0,6,0,0" />
+                <Grid Margin="0,6,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="110" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{l:T dset.sessionPerHour}" VerticalAlignment="Center" />
+                    <ComboBox x:Name="SessionPerHourBox" Grid.Column="1" Margin="0,2" AutomationProperties.Name="{l:T dset.sessionPerHour}" />
+                </Grid>
+            </StackPanel>
 
             <TextBlock Text="{l:T dset.reposHeading}" FontWeight="SemiBold" Margin="0,14,0,2" />
             <TextBlock Text="{l:T dset.reposHint}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6" />

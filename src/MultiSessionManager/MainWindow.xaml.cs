@@ -57,6 +57,8 @@ public partial class MainWindow : Window
     private readonly Dictionary<string, string> _details = [];
     // 다른 에이전트에게 리뷰 맡기기. CLI 가 하나도 없으면 null.
     private readonly Delegation.Delegator? _delegator;
+    private readonly Delegation.SessionRelay? _relay;
+    private readonly Delegation.ChainRunner? _chains;
     private readonly Pty.ProcessJob? _delegateJob;
 
     public MainWindow()
@@ -97,10 +99,10 @@ public partial class MainWindow : Window
                     // 앱을 옮겼을 수 있어 켤 때마다 플러그인의 실행 파일 경로를 새로 쓴다.
                     if (App.Settings.AgyPlugin) ApplyAgyPlugin(true, quiet: true);
                 }
-                // 세션 안의 에이전트가 리뷰를 맡기는 MCP 도구. 설정에서 켠 경우만, 띄울 때마다 다시 본다.
+                // 세션 안의 에이전트가 리뷰를 맡기고 다른 세션에 일을 넘기는 MCP 도구. 설정에서 켠 것만, 띄울 때마다 다시 본다.
                 var hooks = _hooks;
                 Func<Sessions.SessionRecord, string?> reviewUrl = s =>
-                    Delegation.ReviewLaunch.Enabled(App.Settings.Delegate) ? hooks.DelegateUrlFor(s.Id) : null;
+                    Delegation.ReviewLaunch.UrlFor(hooks.DelegateUrlFor(s.Id), App.Settings.Delegate);
                 if (claude is not null) claude.ReviewUrl = reviewUrl;
                 if (router.For("codex") is CodexAdapter codexAdapter) codexAdapter.ReviewUrl = reviewUrl;
                 if (router.For("agy") is AgyAdapter agyAdapter) agyAdapter.ReviewUrl = reviewUrl;
@@ -136,6 +138,14 @@ public partial class MainWindow : Window
             {
                 AppLog.Error("맡기기 준비 실패", ex);
             }
+            var manager = _manager;
+            _relay = new Delegation.SessionRelay(() => App.Settings, () => manager.Sessions.ToList(),
+                s => Delegation.Delegator.CanReturn(s) && _delegator?.IsAuto(s) != true,
+                (s, text) => s.PasteAndSubmitAsync(text, TimeSpan.FromMilliseconds(400)));
+            _relay.Sent += (from, to, _) => SetStatus(Loc.F("relay.statusSent", from.Title, to.Title));
+            _chains = new Delegation.ChainRunner(_relay, Find);
+            _chains.StepStarted += OnChainStep;
+            _chains.Finished += OnChainFinished;
             WireBridge();
             foreach (var session in _manager.Sessions)
             {
@@ -406,6 +416,7 @@ public partial class MainWindow : Window
         if (Find(id) is not { } session) return;
         var before = session.Activity;
         session.ReportActivity(activity);
+        ContestActivity(session);
         var detail = _details.Remove(id, out var d) && activity == AgentActivity.NeedsInput ? d : null;
         // 창을 안 보고 있으면(트레이에 숨었거나 다른 앱에서 일하는 중) Windows 알림을 띄운다. 같은 상태가 거듭 오면 한 번만.
         if (_tray is not null && TrayNotice.Decide(before, session.Activity, IsLooking, App.Settings.Notify, App.Settings.NotifyDone) is { } notice)
@@ -417,6 +428,8 @@ public partial class MainWindow : Window
         // Esc · Ctrl+C 로 끊은 턴은 앱이 상태만 바꾸고 이 길로 오지 않는다. 그래서 맡기기의 "정상 종료" 신호로 쓴다.
         if (_delegator is not null && before == AgentActivity.Working && session.Activity is AgentActivity.Waiting or AgentActivity.Failed)
             _ = _delegator.OnTurnEndedAsync(session, session.Activity == AgentActivity.Failed);
+        if (_relay is not null && before == AgentActivity.Working && session.Activity is AgentActivity.Waiting or AgentActivity.Failed)
+            _ = _relay.OnTurnEndedAsync(session, failed: session.Activity == AgentActivity.Failed);
         // 턴이 끝나거나 확인을 기다리면 그 사이 바뀐 파일을 다시 센다.
         if (activity is AgentActivity.Waiting or AgentActivity.NeedsInput) _ = RefreshChangedAsync(session);
         // 지금 보고 있는 세션이 아니면 표시를 남긴다. 보는 순간 지운다.
@@ -650,6 +663,10 @@ public partial class MainWindow : Window
         }
         if (Selected is { } forPreset)
             items.Add(new PaletteItem("\uE734", Loc.T("preset.save"), forPreset.Title, "", "preset save", () => OnSavePreset(this, new RoutedEventArgs())));
+        items.Add(new PaletteItem("\uE8AB", Loc.T("chain.menu").TrimEnd('…'), "", "", "chain pipeline workflow orchestrate", OpenChains));
+        items.Add(new PaletteItem("\uE7C1", Loc.T("contest.menu").TrimEnd('…'), Selected?.Title ?? "", "", "contest race compare worktree same task", () => OnContest(null, null)));
+        if (_chains?.IsRunning == true)
+            items.Add(new PaletteItem("\uE71A", Loc.T("chain.stopMenu"), _chains.Current!.Preset.Name, "", "chain stop", () => _chains.Stop()));
         items.Add(new PaletteItem("\uE7BE", Loc.T("appmenu.learn"), "", "", "learn help tips shortcuts", OpenLearn));
         items.Add(new PaletteItem("\uE895", Loc.T("update.check"), AppVersion, "", "update version release", () => _ = CheckForUpdatesAsync(manual: true)));
         items.Add(new PaletteItem("\uE721", Loc.T("search.name"), "", "Ctrl+F", "search find filter", () => { SearchBox.Focus(); SearchBox.SelectAll(); }));
@@ -731,6 +748,7 @@ public partial class MainWindow : Window
         // "이 세션이 무엇을 바꿨나" 의 기준: CLI 가 일을 시작하기 전의 작업 트리.
         _ = CaptureBaselineAsync(session);
         _delegator?.Forget(session);
+        _relay?.Forget(session);
         try
         {
             var resumed = await _manager!.StartAsync(session, cols, rows);
@@ -926,10 +944,11 @@ public partial class MainWindow : Window
         SetStatus(Loc.F("worktree.created", created.Path, created.Branch));
     }
 
-    private void AddSession(string folder, string? title, string agent, string? conversationId = null)
+    private Session AddSession(string folder, string? title, string agent, string? conversationId = null, string? initialPrompt = null)
     {
         if (agent == "agy") OfferAgyPlugin();
         var session = _manager!.Create(folder, title, agent, conversationId);
+        session.Record.InitialPrompt = initialPrompt;
         if (!string.Equals(App.Settings.LastAgent, agent, StringComparison.OrdinalIgnoreCase))
         {
             App.Settings.LastAgent = agent;
@@ -940,6 +959,7 @@ public partial class MainWindow : Window
         PushTitle(session);
         Layout.Show(session.Id);
         PushLayout();
+        return session;
     }
 
     private void OnRename(object? sender, RoutedEventArgs? e)
@@ -976,7 +996,15 @@ public partial class MainWindow : Window
                     Loc.T("main.closeBody"), Loc.T("close.name")))
                 return;
         }
+        RemoveSession(session);
+    }
+
+    /// <summary>세션을 끝내고 목록에서 지운다(묻지 않는다).</summary>
+    private void RemoveSession(Session session)
+    {
         _delegator?.Forget(session);
+        _relay?.Forget(session);
+        ContestGone(session);
         _manager!.Remove(session);
         _bridge.Remove(session.Id);
         _sizes.Remove(session.Id);
@@ -1331,6 +1359,8 @@ public partial class MainWindow : Window
         menu.Items.Add(MenuEntry(Loc.T("appmenu.settings"), "\uE713", true, (_, _) => OpenSettings()));
         menu.Items.Add(MenuEntry(Loc.T("appmenu.environment"), "\uE9D9", true, (_, _) => ShowEnvironment(welcome: false)));
         menu.Items.Add(MenuEntry(Loc.T("appmenu.feedback"), "\uED15", true, (_, _) => OpenFeedback()));
+        menu.Items.Add(MenuEntry(Loc.T("chain.menu"), "\uE8AB", true, (_, _) => OpenChains()));
+        menu.Items.Add(MenuEntry(Loc.T("contest.menu"), "\uE7C1", true, (_, _) => OnContest(null, null)));
         menu.Items.Add(new Separator());
         menu.Items.Add(MenuEntry(Loc.T("appmenu.guide"), "\uE897", true,
             (_, _) => Process.Start(new ProcessStartInfo(FeedbackReport.RepoUrl + "#readme") { UseShellExecute = true })));

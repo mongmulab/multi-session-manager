@@ -37,11 +37,15 @@ internal static class AgentProcess
         {
             var comspec = System.Environment.GetEnvironmentVariable("ComSpec") ?? @"C:\Windows\System32\cmd.exe";
             // cmd /s /c "...": 바깥 따옴표 한 쌍만 벗기고 나머지는 그대로 둔다.
-            var inner = CommandLine.Build(executable, args);
+            // cmd 는 줄바꿈에서 명령을 끊는다. 여러 줄 인자(겨루기의 첫 지시)는 한 줄로 편다.
+            var inner = CommandLine.Build(executable, args.Select(CmdSafe).ToList());
             return new PtyStartInfo(comspec, ["/d", "/s", "/c", inner], workingDirectory, env, columns, rows, QuitInput);
         }
         return new PtyStartInfo(executable, args, workingDirectory, env, columns, rows, QuitInput);
     }
+
+    internal static string CmdSafe(string arg) =>
+        arg.Contains('\n') || arg.Contains('\r') ? string.Join(" ", arg.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)) : arg;
 
     /// <summary>설정에 경로가 있고 그 파일이 있으면 그것을, 아니면 PATH 에서 찾는다.</summary>
     public static string? Locate(string name, string? configuredPath) =>

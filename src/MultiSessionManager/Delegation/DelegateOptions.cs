@@ -78,6 +78,19 @@ public sealed class DelegateOptions
 
     public const int MaxPerHourLimit = 20;
 
+    // ── 세션끼리 일 넘기기(MCP 도구) ──
+
+    /// <summary>세션 안의 에이전트에게 다른 세션에 일을 넘기는 도구(list_sessions · ask_session · answer_request · get_answer)를 준다. 다음에 띄우는 세션부터.</summary>
+    public bool SessionTool { get; set; }
+
+    /// <summary>넘길 때마다 확인 창을 띄운다.</summary>
+    public bool SessionToolConfirm { get; set; } = true;
+
+    /// <summary>세션 하나가 한 시간에 넘길 수 있는 횟수.</summary>
+    public int SessionMaxPerHour { get; set; } = 10;
+
+    public const int SessionPerHourLimit = 50;
+
     /// <summary>외부 전송을 허락한 저장소. 여기 없는 저장소는 수동에서도 보내지 않는다.</summary>
     public List<DelegateRepo> Repos { get; set; } = [];
 
@@ -95,6 +108,7 @@ public sealed class DelegateOptions
         AutoMaxRounds = Math.Clamp(AutoMaxRounds, 1, MaxRoundsLimit);
         AutoTimeLimitMinutes = Math.Clamp(AutoTimeLimitMinutes, 5, 240);
         AgentMaxPerHour = Math.Clamp(AgentMaxPerHour, 1, MaxPerHourLimit);
+        SessionMaxPerHour = Math.Clamp(SessionMaxPerHour, 1, SessionPerHourLimit);
         ExtraInstructions ??= "";
         Repos ??= [];
         Repos.RemoveAll(r => string.IsNullOrWhiteSpace(r.Path));

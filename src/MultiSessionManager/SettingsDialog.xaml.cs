@@ -106,6 +106,11 @@ public partial class SettingsDialog : Window
         foreach (var n in AgentPerHourChoices) AgentPerHourBox.Items.Add(n.ToString());
         AgentPerHourBox.SelectedIndex = Array.IndexOf(AgentPerHourChoices, AgentPerHourChoices.LastOrDefault(n => n <= o.AgentMaxPerHour, 1));
         OnAgentToolChanged(this, new RoutedEventArgs());
+        SessionToolBox.IsChecked = o.SessionTool;
+        SessionConfirmBox.IsChecked = o.SessionToolConfirm;
+        foreach (var n in SessionPerHourChoices) SessionPerHourBox.Items.Add(n.ToString());
+        SessionPerHourBox.SelectedIndex = Array.IndexOf(SessionPerHourChoices, SessionPerHourChoices.LastOrDefault(n => n <= o.SessionMaxPerHour, 1));
+        OnSessionToolChanged(this, new RoutedEventArgs());
         _repos.AddRange(o.Repos.Select(r => new Delegation.DelegateRepo { Path = r.Path, MaxMode = r.MaxMode }));
         ShowRepos();
         UpdateDelegateRows();
@@ -178,6 +183,14 @@ public partial class SettingsDialog : Window
     }
 
     private static readonly int[] AgentPerHourChoices = [1, 2, 3, 5, 10, 20];
+    private static readonly int[] SessionPerHourChoices = [1, 3, 5, 10, 20, 50];
+
+    private void OnSessionToolChanged(object sender, RoutedEventArgs e)
+    {
+        if (SessionToolDetails is null) return;
+        SessionToolDetails.IsEnabled = SessionToolBox.IsChecked == true;
+        SessionToolDetails.Opacity = SessionToolDetails.IsEnabled ? 1 : 0.5;
+    }
 
     private void OnAgentToolChanged(object sender, RoutedEventArgs e)
     {
@@ -227,6 +240,9 @@ public partial class SettingsDialog : Window
         options.AgentTool = AgentToolBox.IsChecked == true;
         options.AgentToolConfirm = AgentConfirmBox.IsChecked == true;
         options.AgentMaxPerHour = AgentPerHourChoices[Math.Max(0, AgentPerHourBox.SelectedIndex)];
+        options.SessionTool = SessionToolBox.IsChecked == true;
+        options.SessionToolConfirm = SessionConfirmBox.IsChecked == true;
+        options.SessionMaxPerHour = SessionPerHourChoices[Math.Max(0, SessionPerHourBox.SelectedIndex)];
         options.Repos = _repos.ToList();
         options.Normalize();
         return true;
