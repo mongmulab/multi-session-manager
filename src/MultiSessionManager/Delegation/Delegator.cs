@@ -136,9 +136,10 @@ public sealed class Delegator
     }
 
     /// <summary>리뷰를 시작한다. 이미 돌고 있으면 false.</summary>
-    public bool Start(Session session, Preparation prep, DelegateMode mode, string? extraInstructions = null, bool byAgent = false)
+    /// <param name="reviewer">이번 한 번만 쓸 리뷰어(같은 과제 겨루기의 교차 리뷰). null 이면 설정의 리뷰어.</param>
+    public bool Start(Session session, Preparation prep, DelegateMode mode, string? extraInstructions = null, bool byAgent = false, IReviewRunner? reviewer = null)
     {
-        var runner = Runner;
+        var runner = reviewer ?? Runner;
         if (_current.ContainsKey(session.Id) || !prep.HasChanges || !runner.Available) return false;
         _auto.TryGetValue(session.Id, out var auto);
         var job = new DelegationJob

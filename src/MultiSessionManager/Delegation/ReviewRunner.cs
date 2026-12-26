@@ -58,6 +58,13 @@ public static class Reviewers
         _ => [Codex],
     };
 
+    /// <summary>리뷰어 묶음에 맞는 이름. 묶음이 이름에 없으면(빈 것 등) null.</summary>
+    public static string? NameFor(IEnumerable<string> kinds)
+    {
+        var set = kinds.Select(k => k.ToLowerInvariant()).ToHashSet();
+        return All.FirstOrDefault(n => Kinds(n).Count == set.Count && Kinds(n).All(set.Contains));
+    }
+
     public static string DisplayName(string kind) => kind switch
     {
         Agy => "agy",

@@ -416,6 +416,7 @@ public partial class MainWindow : Window
         if (Find(id) is not { } session) return;
         var before = session.Activity;
         session.ReportActivity(activity);
+        ContestActivity(session);
         var detail = _details.Remove(id, out var d) && activity == AgentActivity.NeedsInput ? d : null;
         // 창을 안 보고 있으면(트레이에 숨었거나 다른 앱에서 일하는 중) Windows 알림을 띄운다. 같은 상태가 거듭 오면 한 번만.
         if (_tray is not null && TrayNotice.Decide(before, session.Activity, IsLooking, App.Settings.Notify, App.Settings.NotifyDone) is { } notice)
@@ -663,6 +664,7 @@ public partial class MainWindow : Window
         if (Selected is { } forPreset)
             items.Add(new PaletteItem("\uE734", Loc.T("preset.save"), forPreset.Title, "", "preset save", () => OnSavePreset(this, new RoutedEventArgs())));
         items.Add(new PaletteItem("\uE8AB", Loc.T("chain.menu").TrimEnd('…'), "", "", "chain pipeline workflow orchestrate", OpenChains));
+        items.Add(new PaletteItem("\uE7C1", Loc.T("contest.menu").TrimEnd('…'), Selected?.Title ?? "", "", "contest race compare worktree same task", () => OnContest(null, null)));
         if (_chains?.IsRunning == true)
             items.Add(new PaletteItem("\uE71A", Loc.T("chain.stopMenu"), _chains.Current!.Preset.Name, "", "chain stop", () => _chains.Stop()));
         items.Add(new PaletteItem("\uE7BE", Loc.T("appmenu.learn"), "", "", "learn help tips shortcuts", OpenLearn));
@@ -942,10 +944,11 @@ public partial class MainWindow : Window
         SetStatus(Loc.F("worktree.created", created.Path, created.Branch));
     }
 
-    private void AddSession(string folder, string? title, string agent, string? conversationId = null)
+    private Session AddSession(string folder, string? title, string agent, string? conversationId = null, string? initialPrompt = null)
     {
         if (agent == "agy") OfferAgyPlugin();
         var session = _manager!.Create(folder, title, agent, conversationId);
+        session.Record.InitialPrompt = initialPrompt;
         if (!string.Equals(App.Settings.LastAgent, agent, StringComparison.OrdinalIgnoreCase))
         {
             App.Settings.LastAgent = agent;
@@ -956,6 +959,7 @@ public partial class MainWindow : Window
         PushTitle(session);
         Layout.Show(session.Id);
         PushLayout();
+        return session;
     }
 
     private void OnRename(object? sender, RoutedEventArgs? e)
@@ -992,8 +996,15 @@ public partial class MainWindow : Window
                     Loc.T("main.closeBody"), Loc.T("close.name")))
                 return;
         }
+        RemoveSession(session);
+    }
+
+    /// <summary>세션을 끝내고 목록에서 지운다(묻지 않는다).</summary>
+    private void RemoveSession(Session session)
+    {
         _delegator?.Forget(session);
         _relay?.Forget(session);
+        ContestGone(session);
         _manager!.Remove(session);
         _bridge.Remove(session.Id);
         _sizes.Remove(session.Id);
@@ -1349,6 +1360,7 @@ public partial class MainWindow : Window
         menu.Items.Add(MenuEntry(Loc.T("appmenu.environment"), "\uE9D9", true, (_, _) => ShowEnvironment(welcome: false)));
         menu.Items.Add(MenuEntry(Loc.T("appmenu.feedback"), "\uED15", true, (_, _) => OpenFeedback()));
         menu.Items.Add(MenuEntry(Loc.T("chain.menu"), "\uE8AB", true, (_, _) => OpenChains()));
+        menu.Items.Add(MenuEntry(Loc.T("contest.menu"), "\uE7C1", true, (_, _) => OnContest(null, null)));
         menu.Items.Add(new Separator());
         menu.Items.Add(MenuEntry(Loc.T("appmenu.guide"), "\uE897", true,
             (_, _) => Process.Start(new ProcessStartInfo(FeedbackReport.RepoUrl + "#readme") { UseShellExecute = true })));

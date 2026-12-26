@@ -99,6 +99,22 @@ public sealed class UiPreviewTests
     });
 
     [UiPreviewFact]
+    public void Contest_windows() => OnSta(() =>
+    {
+        Save((FrameworkElement)new ContestDialog(@"D:\work\api", ["claude", "codex", "agy"], "race-1226-1300").Content, 560, 520, "contest.png");
+        var contest = new Delegation.Contest { Name = "race-1226-1300", Task = "parser.cs 에 Parse() 를 만들고 빈 줄과 주석은 건너뛰게 해 주세요.", Root = @"D:\work\api" };
+        var sessions = new List<Sessions.Session>();
+        foreach (var (kind, state, changed) in new[] { ("claude", Delegation.ContestantState.Done, 3), ("codex", Delegation.ContestantState.Working, 1), ("agy", Delegation.ContestantState.Failed, 0) })
+        {
+            var s = new Sessions.Session(new Sessions.SessionRecord { Title = kind, Agent = kind, WorkingDirectory = @"D:\work\api-worktrees\race-" + kind }) { ChangedFiles = changed };
+            sessions.Add(s);
+            contest.Contestants.Add(new Delegation.Contestant { Kind = kind, SessionId = s.Id, Folder = s.WorkingDirectory, Branch = "msm/race-1226-1300-" + kind, State = state });
+        }
+        sessions[0].DelegateText = "리뷰 2건";
+        Save((FrameworkElement)new ContestBoard(contest, id => sessions.FirstOrDefault(x => x.Id == id)).Content, 640, 420, "contest-board.png");
+    });
+
+    [UiPreviewFact]
     public void Dialogs() => OnSta(() =>
     {
         Save((FrameworkElement)new RenameDialog("API 서버").Content, 400, 190, "rename.png");

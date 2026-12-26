@@ -1,0 +1,116 @@
+using MultiSessionManager.Agents;
+using MultiSessionManager.Localization;
+using MultiSessionManager.Sessions;
+
+namespace MultiSessionManager.Delegation;
+
+public enum ContestantState
+{
+    /// <summary>띄우는 중이거나 아직 일을 시작하지 않았다(신뢰 확인 등).</summary>
+    Starting,
+    Working,
+    Done,
+    Failed,
+    /// <summary>세션을 닫았거나 다시 시작했다.</summary>
+    Gone,
+}
+
+/// <summary>겨루기에 나간 CLI 하나: 자기 작업 트리 · 브랜치 · 세션.</summary>
+public sealed class Contestant
+{
+    public required string Kind { get; init; }
+    public required string SessionId { get; init; }
+    public required string Folder { get; init; }
+    public required string Branch { get; init; }
+    public ContestantState State { get; set; }
+    /// <summary>일을 시작한 것을 보았다(Claude · agy 는 시작 Hook 이 온다).</summary>
+    public bool SawWork { get; set; }
+    public DateTimeOffset? FinishedAt { get; set; }
+    public bool Finished => State is ContestantState.Done or ContestantState.Failed or ContestantState.Gone;
+}
+
+/// <summary>
+/// 같은 과제 겨루기: 같은 지시를 여러 CLI 에 각자의 작업 트리로 주고, 다 끝나면 서로 리뷰하게 하고 하나를 고른다.
+/// 이 클래스는 상태만 따진다. 작업 트리 · 세션을 만들고 닫는 일은 창이 한다.
+/// </summary>
+public sealed class Contest
+{
+    public const int MaxTaskChars = 4000;
+    public static readonly string[] Kinds = [Reviewers.Claude, Reviewers.Codex, Reviewers.Agy];
+
+    public string Id { get; } = "k-" + Guid.NewGuid().ToString("N")[..6];
+    public required string Name { get; init; }
+    public required string Task { get; init; }
+    public required string Root { get; init; }
+    public List<Contestant> Contestants { get; } = [];
+    public DateTimeOffset StartedAt { get; init; } = DateTimeOffset.Now;
+    /// <summary>사용자가 고른 참가자의 세션.</summary>
+    public string? PickedSessionId { get; set; }
+
+    public bool AllFinished => Contestants.Count > 0 && Contestants.All(c => c.Finished);
+    public int FinishedCount => Contestants.Count(c => c.Finished);
+
+    /// <summary>참가자가 받을 첫 지시. 다른 참가자가 있다는 것과 커밋 · 푸시하지 말라는 것을 붙인다.</summary>
+    public static string Prompt(string task, int contestants) =>
+        Loc.F("contest.promptHead", contestants) + "\n\n" + task.Trim() + "\n\n" + Loc.T("contest.promptTail");
+
+    /// <summary>작업 트리 이름: <c>&lt;이름&gt;-&lt;cli&gt;</c>.</summary>
+    public static string WorktreeName(string name, string kind) => name + "-" + kind;
+
+    public static string SuggestName(DateTime now) => "race-" + now.ToString("MMdd-HHmm");
+
+    public Contestant? For(string sessionId) => Contestants.FirstOrDefault(c => c.SessionId == sessionId);
+
+    /// <summary>
+    /// 세션 상태가 바뀌었다. 끝을 알면 true(창이 다시 그린다).
+    /// 끝은 일을 본 뒤의 입력 대기 · 오류다. Codex 는 시작 신호가 없어 턴 끝 알림(대기)만으로 끝으로 본다.
+    /// </summary>
+    public bool OnActivity(string sessionId, AgentActivity activity, DateTimeOffset now)
+    {
+        if (For(sessionId) is not { } c || c.Finished) return false;
+        switch (activity)
+        {
+            case AgentActivity.Working:
+                c.SawWork = true;
+                c.State = ContestantState.Working;
+                return true;
+            case AgentActivity.NeedsInput:
+                if (c.SawWork) c.State = ContestantState.Working;
+                return true;
+            case AgentActivity.Waiting when c.SawWork || c.Kind == Reviewers.Codex:
+                c.State = ContestantState.Done;
+                c.FinishedAt = now;
+                return true;
+            case AgentActivity.Failed:
+                c.State = ContestantState.Failed;
+                c.FinishedAt = now;
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    public bool OnGone(string sessionId, DateTimeOffset now)
+    {
+        if (For(sessionId) is not { } c || c.Finished) return false;
+        c.State = ContestantState.Gone;
+        c.FinishedAt = now;
+        return true;
+    }
+
+    /// <summary>참가자 c 를 리뷰할 CLI: 나머지 참가자의 CLI(끝까지 간 것만).</summary>
+    public IReadOnlyList<string> ReviewersFor(Contestant c) =>
+        Contestants.Where(o => o != c && o.State == ContestantState.Done).Select(o => o.Kind).Distinct().ToList();
+
+    public static string StateText(ContestantState state) => state switch
+    {
+        ContestantState.Working => Loc.T("contest.state.working"),
+        ContestantState.Done => Loc.T("contest.state.done"),
+        ContestantState.Failed => Loc.T("contest.state.failed"),
+        ContestantState.Gone => Loc.T("contest.state.gone"),
+        _ => Loc.T("contest.state.starting"),
+    };
+
+    /// <summary>고른 참가자의 브랜치를 원래 저장소에 합치는 명령(앱은 합치지 않는다).</summary>
+    public string MergeCommand(Contestant c) => $"git -C \"{Root}\" merge {c.Branch}";
+}

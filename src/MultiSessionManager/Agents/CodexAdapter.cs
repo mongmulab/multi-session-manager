@@ -87,6 +87,7 @@ public sealed class CodexAdapter : IAgentAdapter
         if (ReviewUrl?.Invoke(session) is { } reviewUrl && VaultExecutable is { } app)
             args.AddRange(global::MultiSessionManager.Delegation.ReviewLaunch.CodexArguments(app, reviewUrl));
         args.AddRange(BuildArguments(session, resumes));
+        if (session.TakeInitialPrompt() is { } prompt) args.Add(prompt);
         return new AgentLaunch(AgentProcess.StartInfo(_executable, args, session.WorkingDirectory, env, columns, rows), resumes);
     }
 }

@@ -94,7 +94,10 @@ public sealed class AgyAdapter : IAgentAdapter
         if (Hooks is not null) env[AgyPlugin.HookUrlVariable] = Hooks.UrlFor(session.Id);
         if (ReviewUrl?.Invoke(session) is { } reviewUrl) env[global::MultiSessionManager.Delegation.DelegateMcpServer.UrlVariable] = reviewUrl;
         if (Vault?.Invoke(session) is { } vault) env[global::MultiSessionManager.Vault.VaultOptions.EnvVariable] = vault.ToEnvironment();
-        return new AgentLaunch(AgentProcess.StartInfo(_executable, BuildArguments(session, resumes), session.WorkingDirectory, env, columns, rows), resumes);
+        var args = BuildArguments(session, resumes).ToList();
+        // agy 는 값을 붙여 써야 한다(-p 와 같다). 떨어뜨리면 다음 인자를 값으로 먹는다.
+        if (session.TakeInitialPrompt() is { } prompt) args.Add("--prompt-interactive=" + prompt);
+        return new AgentLaunch(AgentProcess.StartInfo(_executable, args, session.WorkingDirectory, env, columns, rows), resumes);
     }
 }
 

@@ -97,6 +97,8 @@ public sealed class ClaudeAdapter : IAgentAdapter
         var env = AgentProcess.Environment(_baseEnvironment);
 
         var args = BuildArguments(session, resumes).ToList();
+        // 첫 지시는 값을 여러 개 받는 옵션(--mcp-config · --allowedTools)보다 앞에 둔다. 뒤에 두면 그 옵션의 값으로 먹힌다.
+        if (session.TakeInitialPrompt() is { } prompt) args.Add(prompt);
         if (Hooks is not null)
         {
             // 포트가 실행마다 바뀌므로 띄울 때마다 새로 쓴다.
