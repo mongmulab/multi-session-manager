@@ -1,6 +1,7 @@
 using MultiSessionManager.Agents;
 using MultiSessionManager.Delegation;
 using MultiSessionManager.Git;
+using MultiSessionManager.Pty;
 using Xunit.Abstractions;
 
 namespace MultiSessionManager.Tests;
@@ -68,5 +69,80 @@ public sealed class ReviewLiveTests(ITestOutputHelper output) : TempDirTest
         var outcome = await Run(Reviewers.Create("both", new AppSettings(), job));
         Assert.Null(outcome.Error);
         Assert.Equal(["Codex", "agy"], outcome.Result!.Findings.Select(f => f.Reviewer).Distinct().Order(StringComparer.Ordinal));
+    }
+
+    // ── 세션 CLI 가 앱의 리뷰 도구(MCP)를 띄우고 부르는지 ──
+
+    private static string AppExe => Path.Combine(AppContext.BaseDirectory, "MultiSessionManager.exe");
+
+    private const string AskStatus = "Call the review_status tool of the msm_review MCP server once and reply with exactly the text it returned. Do nothing else.";
+
+    private (HookServer Hooks, List<string> Calls) Receiver()
+    {
+        var hooks = new HookServer();
+        var calls = new List<string>();
+        hooks.DelegateHandler = (session, body) =>
+        {
+            lock (calls) calls.Add(session + ":" + Delegator.ParseAgentRequest(body)?.Tool);
+            return Task.FromResult(Delegator.AgentAnswer("REVIEW-STATUS-OK-7341", false));
+        };
+        return (hooks, calls);
+    }
+
+    private async Task<string> RunCli(string exe, IEnumerable<string> args, IDictionary<string, string>? env = null)
+    {
+        var psi = new System.Diagnostics.ProcessStartInfo(exe) { RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Dir };
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        foreach (var name in AgentProcess.StrippedVariables) psi.Environment.Remove(name);
+        if (env is not null) foreach (var (k, v) in env) psi.Environment[k] = v;
+        using var p = System.Diagnostics.Process.Start(psi)!;
+        p.StandardInput.Close();
+        var stdout = p.StandardOutput.ReadToEndAsync();
+        var stderr = p.StandardError.ReadToEndAsync();
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(4));
+        try { await p.WaitForExitAsync(cts.Token); }
+        catch (OperationCanceledException) { p.Kill(entireProcessTree: true); }
+        var text = await stdout + "\n" + await stderr;
+        output.WriteLine(text.Length > 3000 ? text[^3000..] : text);
+        return text;
+    }
+
+    [CodexLiveFact]
+    public async Task Codex_session_calls_the_review_tool()
+    {
+        var (hooks, calls) = Receiver();
+        using var _ = hooks;
+        var codex = AgentProcess.Locate("codex", null)!;
+        var args = new List<string> { "exec", "--skip-git-repo-check", "-s", "read-only", "--ephemeral", "-c", "check_for_update_on_startup=false" };
+        args.AddRange(ReviewLaunch.CodexArguments(AppExe, hooks.DelegateUrlFor("codex-s1")));
+        args.Add(AskStatus);
+        var text = await (ExecutableLocator.NeedsCmdShell(codex)
+            ? RunCli(Environment.GetEnvironmentVariable("ComSpec")!, ["/d", "/s", "/c", CommandLine.Build(codex, args)])
+            : RunCli(codex, args));
+        Assert.Contains("codex-s1:review_status", calls);
+        Assert.Contains("REVIEW-STATUS-OK-7341", text);
+    }
+
+    [ClaudeLiveFact]
+    public async Task Claude_session_calls_the_review_tool()
+    {
+        var (hooks, calls) = Receiver();
+        using var _ = hooks;
+        var config = Path.Combine(Dir, "mcp.json");
+        File.WriteAllText(config, ReviewLaunch.ClaudeConfigJson(AppExe, null, hooks.DelegateUrlFor("claude-s1")));
+        var token = File.ReadAllText(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".msm-e2e-token")).Trim();
+        var env = new Dictionary<string, string>
+        {
+            ["CLAUDE_CONFIG_DIR"] = Path.Combine(Path.GetTempPath(), "msm-e2e-config"),
+            ["CLAUDE_CODE_OAUTH_TOKEN"] = token,
+        };
+        var claude = AgentProcess.Locate("claude", null)!;
+        // --allowedTools 는 값을 여러 개 받으므로 지시문을 앞에 둔다(앱은 맨 뒤에 붙이고 그 뒤에 아무것도 두지 않는다).
+        List<string> args = ["-p", AskStatus, "--mcp-config", config, "--strict-mcp-config", .. ReviewLaunch.ClaudeAllowedTools];
+        var text = await (ExecutableLocator.NeedsCmdShell(claude)
+            ? RunCli(Environment.GetEnvironmentVariable("ComSpec")!, ["/d", "/s", "/c", CommandLine.Build(claude, args)], env)
+            : RunCli(claude, args, env));
+        Assert.Contains("claude-s1:review_status", calls);
+        Assert.Contains("REVIEW-STATUS-OK-7341", text);
     }
 }

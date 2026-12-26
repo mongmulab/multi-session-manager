@@ -54,6 +54,8 @@ public sealed class AgyPlugin
             mcpServers = new Dictionary<string, object>
             {
                 [Vault.VaultMcpServer.ServerName] = new { command = executable, args = new[] { Vault.VaultOptions.EnvFlag } },
+                // 리뷰 맡기기: 주소는 앱이 띄운 agy 에만 환경 변수로 있다. 없으면 도구를 내놓지 않는다.
+                [Delegation.DelegateMcpServer.ServerName] = new { command = executable, args = new[] { Delegation.DelegateMcpServer.EnvFlag } },
             },
         }, Indented);
 

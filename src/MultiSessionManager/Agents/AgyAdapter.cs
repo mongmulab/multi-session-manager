@@ -30,6 +30,9 @@ public sealed class AgyAdapter : IAgentAdapter
     /// <summary>세션마다 vault 를 붙일지 정한다. 값은 환경 변수로 넘기고, 플러그인의 vault 서버가 읽는다.</summary>
     public Func<SessionRecord, Vault.VaultOptions?>? Vault { get; set; }
 
+    /// <summary>세션마다 리뷰 맡기기 MCP 도구를 붙일지 정한다. 앱 수신기 주소를 돌려주면 붙이고, null 이면 붙이지 않는다.</summary>
+    public Func<SessionRecord, string?>? ReviewUrl { get; set; }
+
     public AgyAdapter(string executable, string? conversationsDirectory = null, Func<Dictionary<string, string>>? baseEnvironment = null)
     {
         _executable = executable;
@@ -89,6 +92,7 @@ public sealed class AgyAdapter : IAgentAdapter
             session.AgentSessionId = "";
         var env = AgentProcess.Environment(_baseEnvironment);
         if (Hooks is not null) env[AgyPlugin.HookUrlVariable] = Hooks.UrlFor(session.Id);
+        if (ReviewUrl?.Invoke(session) is { } reviewUrl) env[global::MultiSessionManager.Delegation.DelegateMcpServer.UrlVariable] = reviewUrl;
         if (Vault?.Invoke(session) is { } vault) env[global::MultiSessionManager.Vault.VaultOptions.EnvVariable] = vault.ToEnvironment();
         return new AgentLaunch(AgentProcess.StartInfo(_executable, BuildArguments(session, resumes), session.WorkingDirectory, env, columns, rows), resumes);
     }

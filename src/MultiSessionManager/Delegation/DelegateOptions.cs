@@ -65,6 +65,19 @@ public sealed class DelegateOptions
     /// <summary>자동이어도 돌려보내기 전에 결과 창을 띄워 확인받는다(끄면 바로 넣는다).</summary>
     public bool AutoConfirmReturn { get; set; }
 
+    // ── 에이전트가 직접 맡기기(MCP 도구) ──
+
+    /// <summary>세션 안의 에이전트에게 리뷰 맡기기 도구(request_review · review_status · review_result)를 준다. 다음에 띄우는 세션부터.</summary>
+    public bool AgentTool { get; set; }
+
+    /// <summary>에이전트가 요청할 때마다 확인 창을 띄운다. 끄면 허락한 저장소 · 비밀값 없음일 때 바로 시작한다.</summary>
+    public bool AgentToolConfirm { get; set; } = true;
+
+    /// <summary>세션 하나가 한 시간에 요청할 수 있는 횟수.</summary>
+    public int AgentMaxPerHour { get; set; } = 3;
+
+    public const int MaxPerHourLimit = 20;
+
     /// <summary>외부 전송을 허락한 저장소. 여기 없는 저장소는 수동에서도 보내지 않는다.</summary>
     public List<DelegateRepo> Repos { get; set; } = [];
 
@@ -81,6 +94,7 @@ public sealed class DelegateOptions
         StartDelaySeconds = Math.Clamp(StartDelaySeconds, 0, 60);
         AutoMaxRounds = Math.Clamp(AutoMaxRounds, 1, MaxRoundsLimit);
         AutoTimeLimitMinutes = Math.Clamp(AutoTimeLimitMinutes, 5, 240);
+        AgentMaxPerHour = Math.Clamp(AgentMaxPerHour, 1, MaxPerHourLimit);
         ExtraInstructions ??= "";
         Repos ??= [];
         Repos.RemoveAll(r => string.IsNullOrWhiteSpace(r.Path));

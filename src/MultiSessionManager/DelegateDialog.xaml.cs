@@ -14,12 +14,13 @@ public partial class DelegateDialog : Window
 
     public string ExtraInstructions => ExtraBox.Text.Trim();
 
-    public DelegateDialog(string sessionTitle, string reviewerName, Preparation prep, string extra)
+    /// <param name="byAgent">세션 안의 에이전트가 MCP 도구로 요청한 것이면 true. 제목이 달라진다.</param>
+    public DelegateDialog(string sessionTitle, string reviewerName, Preparation prep, string extra, bool byAgent = false)
     {
         InitializeComponent();
         SourceInitialized += (_, _) => NativeWindow.UseDarkTitleBar(this, 0x00262525);
         _prep = prep;
-        Heading.Text = Loc.F("delegate.heading", sessionTitle);
+        Heading.Text = byAgent ? Loc.F("delegate.headingAgent", sessionTitle) : Loc.F("delegate.heading", sessionTitle);
         ReviewerText.Text = Loc.F("delegate.reviewerValue", reviewerName);
         RepoText.Text = prep.RepoKey ?? "";
         ChangeText.Text = Loc.F("delegate.changeValue", prep.Files, prep.Diff.Length.ToString("N0"))
