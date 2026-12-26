@@ -298,6 +298,27 @@ public static partial class DelegatePolicy
     public static IReadOnlyList<Finding> Tag(IEnumerable<Finding> findings, string reviewer) =>
         findings.Select(f => f with { Reviewer = reviewer }).ToList();
 
+    /// <summary>
+    /// 여러 리뷰어의 지적에서 같은 곳(같은 파일, 줄 차이 2 이내)을 짚은 것을 하나로 합친다. 심각도가 높은 쪽 글을 남기고
+    /// 리뷰어 이름을 모두 적는다(예: "Codex · agy"). 한 리뷰어 안의 지적끼리는 합치지 않는다. 줄 번호가 없으면 합치지 않는다.
+    /// </summary>
+    public static IReadOnlyList<Finding> MergeAgreeing(IEnumerable<Finding> findings)
+    {
+        var merged = new List<(Finding Finding, List<string> Who)>();
+        foreach (var f in findings.OrderByDescending(x => x.Severity))
+        {
+            var who = f.Reviewer ?? "";
+            var file = f.File.Replace('\\', '/').Trim().ToLowerInvariant();
+            var same = f.Line <= 0 || file.Length == 0 ? -1 : merged.FindIndex(m =>
+                m.Finding.Line > 0 && Math.Abs(m.Finding.Line - f.Line) <= 2
+                && m.Finding.File.Replace('\\', '/').Trim().ToLowerInvariant() == file
+                && !m.Who.Contains(who));
+            if (same < 0) merged.Add((f, [who]));
+            else merged[same].Who.Add(who);
+        }
+        return merged.Select(m => m.Who.Count == 1 ? m.Finding : m.Finding with { Reviewer = string.Join(" · ", m.Who) }).ToList();
+    }
+
     /// <summary>지적이 둘 이상의 리뷰어에게서 왔는지. 그때만 지적마다 리뷰어 이름을 보인다.</summary>
     public static bool ManyReviewers(IEnumerable<Finding> findings) =>
         findings.Select(f => f.Reviewer).Where(r => !string.IsNullOrEmpty(r)).Distinct().Skip(1).Any();

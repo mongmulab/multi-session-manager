@@ -80,7 +80,11 @@ public partial class SettingsDialog : Window
         foreach (var name in Delegation.Reviewers.All) ReviewerBox.Items.Add(name switch
         {
             Delegation.Reviewers.Agy => Loc.T("dset.reviewer.agy"),
+            Delegation.Reviewers.Claude => Loc.T("dset.reviewer.claude"),
             Delegation.Reviewers.Both => Loc.T("dset.reviewer.both"),
+            Delegation.Reviewers.CodexClaude => Loc.T("dset.reviewer.codexClaude"),
+            Delegation.Reviewers.AgyClaude => Loc.T("dset.reviewer.agyClaude"),
+            Delegation.Reviewers.Every => Loc.T("dset.reviewer.all"),
             _ => Loc.T("dset.reviewer.codex"),
         });
         ReviewerBox.SelectedIndex = Math.Max(0, Array.IndexOf(Delegation.Reviewers.All, Delegation.Reviewers.Normalize(o.Reviewer)));
@@ -193,9 +197,10 @@ public partial class SettingsDialog : Window
             missing |= path is null;
             lines.Add(path is null ? Loc.F("dset.reviewerMissing", display) : Loc.F("dset.reviewer", display, path));
         }
-        if (name != Delegation.Reviewers.Agy) Add("Codex", AgentProcess.Locate("codex", _settings.CodexPath));
-        if (name != Delegation.Reviewers.Codex) Add("agy", Agents.AgyAdapter.Locate(_settings.AgyPath));
-        if (name == Delegation.Reviewers.Both) lines.Add(Loc.T("dset.reviewerBoth"));
+        var kinds = Delegation.Reviewers.Kinds(name);
+        foreach (var kind in kinds) Add(Delegation.Reviewers.DisplayName(kind), Delegation.Reviewers.Locate(kind, _settings));
+        if (kinds.Contains(Delegation.Reviewers.Claude)) lines.Add(Loc.T("dset.reviewerClaude"));
+        if (kinds.Count > 1) lines.Add(Loc.F("dset.reviewerMany", kinds.Count));
         ReviewerInfo.Text = string.Join("\n", lines);
         ReviewerInfo.Foreground = (Brush)FindResource(missing ? "NeedsInputBrush" : "SubtleTextBrush");
     }

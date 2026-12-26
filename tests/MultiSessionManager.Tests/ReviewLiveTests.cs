@@ -61,6 +61,30 @@ public sealed class ReviewLiveTests(ITestOutputHelper output) : TempDirTest
         Assert.Equal(before, Conversations());
     }
 
+    [ClaudeLiveFact]
+    public async Task Claude_reviews_read_only_without_user_hooks()
+    {
+        // 시험용 설정(clone_config.py)과 토큰을 쓴다. 사용자 설정의 SessionEnd Hook 은 Hub 로 올리므로 쓰지 않는다.
+        var config = Path.Combine(Path.GetTempPath(), "msm-e2e-config");
+        var token = File.ReadAllText(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".msm-e2e-token")).Trim();
+        var oldConfig = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR");
+        var oldToken = Environment.GetEnvironmentVariable("CLAUDE_CODE_OAUTH_TOKEN");
+        Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", config);
+        Environment.SetEnvironmentVariable("CLAUDE_CODE_OAUTH_TOKEN", token);
+        try
+        {
+            using var job = new Pty.ProcessJob();
+            var outcome = await Run(new ClaudeReviewRunner(AgentProcess.Locate("claude", null), job));
+            Assert.Null(outcome.Error);
+            Assert.Contains(outcome.Result!.Findings, f => f.Line == 2 && f.Reviewer == "Claude");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", oldConfig);
+            Environment.SetEnvironmentVariable("CLAUDE_CODE_OAUTH_TOKEN", oldToken);
+        }
+    }
+
     [AgyLiveFact]
     public async Task Both_reviewers_return_findings_from_each()
     {

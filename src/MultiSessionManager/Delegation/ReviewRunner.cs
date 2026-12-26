@@ -23,33 +23,64 @@ public interface IReviewRunner
     Task<ReviewOutcome> RunAsync(ReviewRequest request, CancellationToken ct);
 }
 
-/// <summary>리뷰어 이름(codex · agy · both). 설정 값과 같다.</summary>
+/// <summary>
+/// 리뷰어 이름. 설정 값과 같다. 하나(codex · agy · claude)이거나 여럿을 함께 돌리는 조합이다.
+/// both 는 0.11.0 에서 쓰던 이름이라 그대로 둔다(Codex + agy).
+/// </summary>
 public static class Reviewers
 {
     public const string Codex = "codex";
     public const string Agy = "agy";
+    public const string Claude = "claude";
     public const string Both = "both";
-    public static readonly string[] All = [Codex, Agy, Both];
+    public const string CodexClaude = "codex+claude";
+    public const string AgyClaude = "agy+claude";
+    public const string Every = "all";
 
-    public static string Normalize(string? name) => name?.Trim().ToLowerInvariant() switch
+    /// <summary>설정 화면의 순서.</summary>
+    public static readonly string[] All = [Codex, Agy, Claude, Both, CodexClaude, AgyClaude, Every];
+
+    public static string Normalize(string? name)
     {
-        Agy => Agy,
-        Both => Both,
-        _ => Codex,
+        var n = name?.Trim().ToLowerInvariant();
+        return All.Contains(n) ? n! : Codex;
+    }
+
+    /// <summary>이름에 든 리뷰어(codex · agy · claude), 돌리는 순서대로.</summary>
+    public static IReadOnlyList<string> Kinds(string? name) => Normalize(name) switch
+    {
+        Agy => [Agy],
+        Claude => [Claude],
+        Both => [Codex, Agy],
+        CodexClaude => [Codex, Claude],
+        AgyClaude => [Agy, Claude],
+        Every => [Codex, Agy, Claude],
+        _ => [Codex],
+    };
+
+    public static string DisplayName(string kind) => kind switch
+    {
+        Agy => "agy",
+        Claude => "Claude",
+        _ => "Codex",
     };
 
     /// <summary>설정 값으로 실행기를 만든다. CLI 경로는 부를 때마다 다시 찾는다(설정에서 경로를 바꿨을 수 있다).</summary>
     public static IReviewRunner Create(string? name, AppSettings settings, ProcessJob job)
     {
-        IReviewRunner Codex() => new CodexReviewRunner(AgentProcess.Locate("codex", settings.CodexPath), job);
-        IReviewRunner Agy() => new AgyReviewRunner(AgyAdapter.Locate(settings.AgyPath), job);
-        return Normalize(name) switch
+        IReviewRunner One(string kind) => kind switch
         {
-            Reviewers.Agy => Agy(),
-            Reviewers.Both => new CombinedReviewRunner([Codex(), Agy()]),
-            _ => Codex(),
+            Agy => new AgyReviewRunner(AgyAdapter.Locate(settings.AgyPath), job),
+            Claude => new ClaudeReviewRunner(Locate(Claude, settings), job),
+            _ => new CodexReviewRunner(Locate(Codex, settings), job),
         };
+        var kinds = Kinds(name);
+        return kinds.Count == 1 ? One(kinds[0]) : new CombinedReviewRunner(kinds.Select(One).ToList(), Normalize(name));
     }
+
+    /// <summary>리뷰어 CLI 의 실행 파일(설정 경로 → PATH). 못 찾으면 null.</summary>
+    public static string? Locate(string kind, AppSettings settings) =>
+        kind == Agy ? AgyAdapter.Locate(settings.AgyPath) : AgentProcess.Locate(kind, settings.PathFor(kind));
 }
 
 /// <summary>리뷰 CLI 를 창 없이 띄우고 끝나기를 기다린다. 시간 상한 · 취소면 프로세스 트리를 끝낸다.</summary>
@@ -255,12 +286,76 @@ public sealed class AgyReviewRunner(string? executable, ProcessJob job) : IRevie
 }
 
 /// <summary>
+/// <c>claude -p --output-format json --json-schema … --tools Read,Grep,Glob</c>. 지시문은 표준 입력으로 넣는다.
+/// 읽기 도구만 주어 파일을 고치거나 명령을 돌리지 못한다. 사용자 설정(Hook · 권한 · MCP)은 읽지 않는다:
+/// <c>--setting-sources ""</c> · <c>disableAllHooks</c> · <c>--strict-mcp-config</c>. 그래서 SessionEnd 같은 사용자 Hook 이 돌지 않고,
+/// 리뷰 도구(msm_review)도 받지 않아 다시 맡기지 못한다. <c>--no-session-persistence</c> 라 대화 목록에도 남지 않는다.
+/// 로그인(구독 · API 키)은 평소대로 쓴다. <c>--bare</c> 는 API 키만 받아 쓰지 않는다(2026-12-26 실측, 2.1.358).
+/// </summary>
+public sealed class ClaudeReviewRunner(string? executable, ProcessJob job) : IReviewRunner
+{
+    public string Kind => Reviewers.Claude;
+    public string DisplayName => "Claude";
+    public bool Available => executable is not null;
+
+    /// <summary>스키마를 한 줄로(명령줄 인자로 넘긴다).</summary>
+    internal static string CompactSchema => JsonSerializer.Serialize(JsonDocument.Parse(DelegatePolicy.ResultSchema).RootElement);
+
+    public static IReadOnlyList<string> Arguments() =>
+        ["-p", "--output-format", "json", "--json-schema", CompactSchema,
+         "--tools", "Read,Grep,Glob", "--strict-mcp-config", "--no-session-persistence",
+         "--setting-sources", "", "--settings", """{"disableAllHooks":true}"""];
+
+    public async Task<ReviewOutcome> RunAsync(ReviewRequest request, CancellationToken ct)
+    {
+        var folder = ReviewProcess.WorkFolder(request.JobId);
+        Directory.CreateDirectory(folder);
+        await File.WriteAllTextAsync(Path.Combine(folder, "prompt.md"), request.Prompt, ct);
+        if (executable is null) return new ReviewOutcome(null, "claude-not-found", -1, folder);
+
+        var run = await ReviewProcess.RunAsync(executable, Arguments(), request.WorkingDirectory, request.Prompt, request.Timeout, job, ct);
+        await File.WriteAllTextAsync(Path.Combine(folder, "claude.log"), run.Stdout + "\n" + run.Stderr, CancellationToken.None);
+        if (run.Error is not null) return new ReviewOutcome(null, run.Error, run.ExitCode, folder);
+        var (result, error) = ParseOutput(run.Stdout);
+        if (result is null)
+            return new ReviewOutcome(null, error ?? ReviewProcess.LastLine(run.Stderr) ?? $"exit {run.ExitCode}", run.ExitCode, folder);
+        await File.WriteAllTextAsync(Path.Combine(folder, "result.json"), JsonSerializer.Serialize(result), CancellationToken.None);
+        return new ReviewOutcome(result with { Findings = DelegatePolicy.Tag(result.Findings, DisplayName) }, null, 0, folder);
+    }
+
+    /// <summary>claude --output-format json 의 출력: structured_output(없으면 result 글). is_error 면 실패.</summary>
+    public static (ReviewResult? Result, string? Error) ParseOutput(string stdout)
+    {
+        var start = stdout.IndexOf('{');
+        if (start < 0) return (null, "no-output");
+        try
+        {
+            using var doc = JsonDocument.Parse(stdout[start..]);
+            var root = doc.RootElement;
+            string? Str(string name) => root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            if (root.TryGetProperty("is_error", out var e) && e.ValueKind == JsonValueKind.True)
+                return (null, Str("result") is { Length: > 0 } r ? r : Str("subtype") ?? "error");
+            ReviewResult? result = null;
+            if (root.TryGetProperty("structured_output", out var so) && so.ValueKind == JsonValueKind.Object)
+                result = DelegatePolicy.ParseResult(so.GetRawText());
+            if (result is null && Str("result") is { Length: > 0 } text)
+                result = DelegatePolicy.ParseResult(text.Trim());
+            return result is null ? (null, "bad-output") : (result, null);
+        }
+        catch (JsonException)
+        {
+            return (null, "bad-output");
+        }
+    }
+}
+
+/// <summary>
 /// 리뷰어 둘을 함께 돌려 지적을 합친다. 한쪽만 실패하면 남은 쪽 결과를 쓰고 실패한 쪽은 Error 에 적는다.
 /// 각자 하위 폴더(<c>&lt;작업&gt;\codex</c> · <c>&lt;작업&gt;\agy</c>)에 기록을 남긴다.
 /// </summary>
-public sealed class CombinedReviewRunner(IReadOnlyList<IReviewRunner> runners) : IReviewRunner
+public sealed class CombinedReviewRunner(IReadOnlyList<IReviewRunner> runners, string kind = Reviewers.Both) : IReviewRunner
 {
-    public string Kind => Reviewers.Both;
+    public string Kind => kind;
     public string DisplayName => string.Join(" · ", runners.Select(r => r.DisplayName));
     public bool Available => runners.Any(r => r.Available);
 
@@ -280,7 +375,8 @@ public sealed class CombinedReviewRunner(IReadOnlyList<IReviewRunner> runners) :
         if (ok.Count == 0) return new ReviewOutcome(null, error ?? "no-output", -1, folder);
         var summary = string.Join("\n", active.Zip(outcomes).Where(p => p.Second.Result is not null)
             .Select(p => $"{p.First.DisplayName}: {p.Second.Result!.Summary}"));
-        var findings = ok.SelectMany(o => o.Result!.Findings).OrderByDescending(f => f.Severity).ToList();
+        // 여럿이 같은 곳을 짚었으면 한 줄로 합치고 누가 짚었는지 모두 적는다.
+        var findings = DelegatePolicy.MergeAgreeing(ok.SelectMany(o => o.Result!.Findings));
         return new ReviewOutcome(new ReviewResult(summary, findings), error, 0, folder);
     }
 }
