@@ -6,7 +6,10 @@ namespace MultiSessionManager.Usage;
 /// <summary>한도 하나: 5시간 · 주간 같은 창 하나의 사용 비율(0~100)과 다시 차는 시각.</summary>
 public sealed record UsageWindow(string Label, double UsedPercent, DateTimeOffset? ResetsAt, string? Group = null);
 
-/// <summary>CLI 하나의 사용량. 계정 단위라 세션마다 따로 두지 않는다.</summary>
+/// <summary>
+/// CLI 하나의 사용량. 계정 단위라 세션마다 따로 두지 않는다.
+/// <paramref name="ReceivedAt"/> 는 그 값이 나온 때다. Codex 는 기록 줄이 쓰인 때라 앱이 읽은 때보다 이를 수 있다.
+/// </summary>
 public sealed record UsageSnapshot(string Agent, IReadOnlyList<UsageWindow> Windows, DateTimeOffset ReceivedAt);
 
 /// <summary>CLI 마다 다른 사용량 자료를 <see cref="UsageWindow"/> 로 읽는다. 모르는 모양이면 null 을 돌려준다.</summary>
@@ -51,7 +54,10 @@ public static class UsageReport
                 var minutes = Number(w, "window_minutes");
                 windows.Add(new UsageWindow(WindowLabel(minutes), used, Epoch(w, "resets_at")));
             }
-            return windows.Count == 0 ? null : new UsageSnapshot("codex", windows, now);
+            // 한도는 ChatGPT 와 함께 쓰는데 기록에는 Codex 를 돌린 때의 값만 남는다. 언제 값인지 줄의 시각으로 둔다.
+            var at = doc.RootElement.TryGetProperty("timestamp", out var ts) && ts.ValueKind == JsonValueKind.String &&
+                DateTimeOffset.TryParse(ts.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var t) && t < now ? t : now;
+            return windows.Count == 0 ? null : new UsageSnapshot("codex", windows, at);
         }
         catch (JsonException) { return null; }
     }
@@ -94,28 +100,47 @@ public static class UsageReport
         catch (JsonException) { return null; }
     }
 
+    /// <summary>이보다 오래된 값은 흐리게 보인다. 그 사이 다른 곳(웹 · 다른 PC)에서 쓴 양이 빠져 있을 수 있다.</summary>
+    public static readonly TimeSpan StaleAfter = TimeSpan.FromMinutes(30);
+
+    public static bool IsStale(UsageSnapshot snapshot, DateTimeOffset now) => now - snapshot.ReceivedAt > StaleAfter;
+
+    /// <summary>다시 차는 시각이 지났다. 옛 비율은 더는 맞지 않고, 새 값은 CLI 를 다시 써야 온다.</summary>
+    public static bool HasReset(UsageWindow window, DateTimeOffset now) => window.ResetsAt is { } r && r <= now;
+
     /// <summary>
     /// 하단 표시 한 덩이. 창마다 가장 많이 쓴 값을 보인다(agy 는 모델 묶음이 여럿이라 그중 큰 것).
+    /// now 를 주면 다시 차는 시각이 지난 창은 빼고, 그 이름의 창이 모두 지났으면 <c>?</c> 로 둔다.
     /// 예: <c>Claude 5h 23% · 7d 41%</c>
     /// </summary>
-    public static string Format(string name, UsageSnapshot snapshot)
+    public static string Format(string name, UsageSnapshot snapshot, DateTimeOffset? now = null)
     {
         var parts = snapshot.Windows
             .GroupBy(w => w.Label)
             .OrderBy(g => Order(g.Key))
-            .Select(g => $"{g.Key} {Percent(g.Max(w => w.UsedPercent))}");
+            .Select(g =>
+            {
+                var live = g.Where(w => now is null || !HasReset(w, now.Value)).ToList();
+                return $"{g.Key} {(live.Count == 0 ? "?" : Percent(live.Max(w => w.UsedPercent)))}";
+            });
         return $"{name} {string.Join(" · ", parts)}";
     }
 
-    /// <summary>풀어 쓴 설명(툴팁). 다시 차는 시각은 이 PC 의 시간대로.</summary>
-    public static string Describe(string name, UsageSnapshot snapshot, DateTimeOffset now)
+    /// <summary>
+    /// 풀어 쓴 설명(툴팁). 이름 옆 괄호는 값이 나온 시각, 창 뒤는 다시 차는 시각이다(이 PC 의 시간대로).
+    /// 다시 찬 창은 비율 대신 <c>?</c>.
+    /// </summary>
+    public static string Describe(string name, UsageSnapshot snapshot, DateTimeOffset now, string? note = null)
     {
-        var lines = new List<string> { name };
+        var at = snapshot.ReceivedAt.ToLocalTime();
+        var stamp = at.Date == now.ToLocalTime().Date ? $"{at:HH:mm}" : $"{at:MM-dd HH:mm}";
+        var lines = new List<string> { note is null ? $"{name} ({stamp})" : $"{name} ({stamp} · {note})" };
         foreach (var w in snapshot.Windows.OrderBy(w => w.Group).ThenBy(w => Order(w.Label)))
         {
             var group = w.Group is null ? "" : w.Group + " ";
+            var value = HasReset(w, now) ? "?" : Percent(w.UsedPercent);
             var reset = w.ResetsAt is { } r && r > now ? $" · {r.ToLocalTime():MM-dd HH:mm}" : "";
-            lines.Add($"  {group}{w.Label} {Percent(w.UsedPercent)}{reset}");
+            lines.Add($"  {group}{w.Label} {value}{reset}");
         }
         return string.Join('\n', lines);
     }

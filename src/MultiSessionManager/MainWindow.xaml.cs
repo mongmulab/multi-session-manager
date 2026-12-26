@@ -1468,7 +1468,8 @@ public partial class MainWindow : Window
         if (_usageTimer is null)
         {
             _usageTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
-            _usageTimer.Tick += async (_, _) => await PollUsageAsync();
+            // 읽을 값이 없어도 1분마다 다시 그린다. 값이 낡거나 한도가 다시 찬 것을 시간이 지나며 보여야 한다.
+            _usageTimer.Tick += async (_, _) => { UpdateUsage(); await PollUsageAsync(); };
         }
         _usageTimer.Start();
         UpdateUsage();
@@ -1503,6 +1504,15 @@ public partial class MainWindow : Window
         }
     }
 
+    private static readonly System.Windows.Media.Brush StaleUsageBrush = MakeStaleUsageBrush();
+
+    private static System.Windows.Media.Brush MakeStaleUsageBrush()
+    {
+        var b = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x6A, 0x6A, 0x6A));
+        b.Freeze();
+        return b;
+    }
+
     private void UpdateUsage()
     {
         if (!App.Settings.ShowUsage)
@@ -1511,16 +1521,27 @@ public partial class MainWindow : Window
             return;
         }
         var now = DateTimeOffset.Now;
-        var shown = new List<string>();
         var details = new List<string> { Loc.T("usage.tip") };
+        var notes = new List<string>();
+        var anyReset = false;
+        UsageText.Inlines.Clear();
         foreach (var (agent, name) in new[] { ("claude", "Claude"), ("codex", "Codex"), ("agy", "agy") })
         {
             if (_usage.For(agent) is not { } snapshot) continue;
-            shown.Add(Usage.UsageReport.Format(name, snapshot));
-            details.Add(Usage.UsageReport.Describe(name, snapshot, now));
+            var stale = Usage.UsageReport.IsStale(snapshot, now);
+            if (UsageText.Inlines.Count > 0) UsageText.Inlines.Add(new System.Windows.Documents.Run("   "));
+            // 낡은 값은 흐리게: 그 뒤 웹 · 다른 PC 에서 쓴 양이 빠져 있을 수 있다.
+            var run = new System.Windows.Documents.Run(Usage.UsageReport.Format(name, snapshot, now));
+            if (stale) run.Foreground = StaleUsageBrush;
+            UsageText.Inlines.Add(run);
+            details.Add(Usage.UsageReport.Describe(name, snapshot, now, stale ? Loc.T("usage.stale") : null));
+            anyReset |= snapshot.Windows.Any(w => Usage.UsageReport.HasReset(w, now));
+            if (agent == "codex") notes.Add(Loc.T("usage.codexNote"));
+            if (agent == "agy") notes.Add(Loc.T("usage.agyNote"));
         }
-        UsageText.Text = shown.Count == 0 ? Loc.T("usage.none") : string.Join("   ", shown);
-        UsageText.ToolTip = string.Join("\n", details);
+        if (UsageText.Inlines.Count == 0) UsageText.Inlines.Add(new System.Windows.Documents.Run(Loc.T("usage.none")));
+        if (anyReset) notes.Insert(0, Loc.T("usage.resetNote"));
+        UsageText.ToolTip = string.Join("\n", details.Concat(notes.Count == 0 ? [] : ["", .. notes]));
         UsageText.Visibility = Visibility.Visible;
     }
 

@@ -36,6 +36,17 @@ public sealed class UiPreviewTests
         sessions[0].DelegateText = "리뷰 3건";
         sessions[1].DelegateText = "자동 리뷰 1/2";
         window.SessionList.SelectedIndex = 0;
+        // 하단 사용량: Claude 는 방금, Codex 는 두 시간 전 값(흐림)에 5시간 창이 다시 참, agy 는 묶음 둘.
+        App.Settings.ShowUsage = true;
+        var now = DateTimeOffset.Now;
+        var usage = (MultiSessionManager.Usage.UsageMonitor)typeof(MainWindow).GetField("_usage", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
+        usage.Set(new("claude", [new("5h", 1, now.AddHours(3)), new("7d", 27, now.AddDays(3))], now));
+        usage.Set(new("codex", [new("5h", 21, now.AddMinutes(-10)), new("7d", 19, now.AddDays(6))], now.AddHours(-2)));
+        usage.Set(new("agy", [new("5h", 0, now.AddHours(4), "Gemini Models"), new("7d", 75, now.AddDays(1), "Gemini Models"),
+            new("5h", 0, null, "Claude and GPT models"), new("7d", 0, null, "Claude and GPT models")], now));
+        typeof(MainWindow).GetMethod("UpdateUsage", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(window, null);
+        Directory.CreateDirectory(Out);
+        File.WriteAllText(Path.Combine(Out, "usage-tip.txt"), window.UsageText.ToolTip as string);
         Pump();
         Save((FrameworkElement)window.Content, 1500, 860, "main.png");
 
