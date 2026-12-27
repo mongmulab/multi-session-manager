@@ -6,7 +6,7 @@ using MultiSessionManager.Localization;
 
 namespace MultiSessionManager;
 
-/// <summary>같은 과제 겨루기를 시작한다: 지시 · 나갈 CLI · 이름.</summary>
+/// <summary>비교 실행을 시작한다: 지시 · 나갈 CLI · 이름.</summary>
 public partial class ContestDialog : Window
 {
     private readonly string _root;

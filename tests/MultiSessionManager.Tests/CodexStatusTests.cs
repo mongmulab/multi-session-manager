@@ -47,6 +47,58 @@ public sealed class CodexStatusTests
         Assert.Equal(["ok"], s.Feed($"{Esc}]9;ok\u0007"));
     }
 
+    [Fact]
+    public void Scanner_reads_Codex_state_reports_split_anywhere()
+    {
+        // Codex 0.180 이 실제로 보낸 순서: 첫 화면 hooks 확인(막힘 → 풀림), 대기, 일, 끝.
+        var whole = $"{Esc}]7501;state=blocked:app=codex:kind=permission:id=startup/hooks\u0007x{Esc}]7501;state=clear:id=startup/hooks{Esc}\\"
+            + $"{Esc}]7501;state=idle:app=codex\u0007{Esc}]7501;state=working:app=codex\u0007{Esc}]9;done\u0007{Esc}]7501;state=done:app=codex\u0007";
+        for (var size = 1; size <= 9; size++)
+        {
+            var s = new OscNotificationScanner();
+            var found = new List<TerminalNotice>();
+            for (var i = 0; i < whole.Length; i += size) found.AddRange(s.FeedAll(whole.Substring(i, Math.Min(size, whole.Length - i))));
+            Assert.Equal([7501, 7501, 7501, 7501, 9, 7501], found.Select(n => n.Code));
+            Assert.Equal(
+                [AgentActivity.NeedsInput, null, null, AgentActivity.Working, AgentActivity.Waiting, AgentActivity.Waiting],
+                found.Select(CodexNotifications.Classify));
+        }
+        // OSC 9 만 묻는 쪽에는 상태가 섞이지 않는다.
+        Assert.Equal(["done"], new OscNotificationScanner().Feed(whole));
+    }
+
+    [Fact]
+    public void Idle_after_work_ends_the_turn_but_idle_on_the_first_screen_does_not()
+    {
+        // Codex 0.180 실측: 첫 화면 hooks 확인 → 대기 → 턴 → 대기 → 승인 요청을 Esc 로 거절(done 없이 idle).
+        string[] seen =
+        [
+            "state=blocked:app=codex:kind=permission:id=startup/hooks", "state=clear:id=startup/hooks", "state=idle:app=codex",
+            "state=working:app=codex", "state=done:app=codex", "state=idle:app=codex",
+            "state=working:app=codex", "state=blocked:app=codex:kind=permission", "state=working:app=codex", "state=idle:app=codex",
+        ];
+        var t = new CodexStateTracker();
+        var hints = seen.Select(x => t.Next(new TerminalNotice(7501, x))).ToList();
+        Assert.Equal(
+        [
+            AgentActivity.NeedsInput, AgentActivity.Unknown, null,
+            AgentActivity.Working, AgentActivity.Waiting, null,
+            AgentActivity.Working, AgentActivity.NeedsInput, AgentActivity.Working, AgentActivity.Waiting,
+        ], hints);
+        // 첫 화면만 보고 막 띄운 세션의 idle 은 아무것도 바꾸지 않는다.
+        Assert.Null(new CodexStateTracker().Next(new TerminalNotice(7501, "state=idle:app=codex")));
+    }
+
+    [Theory]
+    [InlineData("state=working:app=codex", AgentActivity.Working)]
+    [InlineData("state=done:app=codex", AgentActivity.Waiting)]
+    [InlineData("state=blocked:app=codex:kind=permission", AgentActivity.NeedsInput)]
+    [InlineData("state=idle:app=codex", null)]
+    [InlineData("state=clear", null)]
+    [InlineData("app=codex", null)]
+    [InlineData("state=someday", null)]
+    public void Classify_state(string payload, AgentActivity? expected) => Assert.Equal(expected, CodexNotifications.ClassifyState(payload));
+
     [Theory]
     [InlineData("Agent turn complete", AgentActivity.Waiting)]
     [InlineData("Codex: 24321", AgentActivity.Waiting)]

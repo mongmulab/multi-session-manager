@@ -37,7 +37,7 @@ internal static class AgentProcess
         {
             var comspec = System.Environment.GetEnvironmentVariable("ComSpec") ?? @"C:\Windows\System32\cmd.exe";
             // cmd /s /c "...": 바깥 따옴표 한 쌍만 벗기고 나머지는 그대로 둔다.
-            // cmd 는 줄바꿈에서 명령을 끊는다. 여러 줄 인자(겨루기의 첫 지시)는 한 줄로 편다.
+            // cmd 는 줄바꿈에서 명령을 끊는다. 여러 줄 인자(비교 실행의 첫 지시)는 한 줄로 편다.
             var inner = CommandLine.Build(executable, args.Select(CmdSafe).ToList());
             return new PtyStartInfo(comspec, ["/d", "/s", "/c", inner], workingDirectory, env, columns, rows, QuitInput);
         }

@@ -13,6 +13,7 @@
         <TextBlock x:Name="Summary" TextWrapping="Wrap" Margin="0,6,0,0" />
         <TextBlock Text="{l:T contest.boardHint}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+            <Button x:Name="CleanupButton" Content="{l:T contest.cleanup}" ToolTip="{l:T contest.cleanupTip}" MinWidth="100" Margin="0,0,8,0" Visibility="Collapsed" Click="OnCleanup" />
             <Button x:Name="ReviewButton" Content="{l:T contest.crossReview}" MinWidth="100" Margin="0,0,8,0" Click="OnCrossReview" />
             <Button Content="{l:T common.close}" IsCancel="True" MinWidth="80" Click="OnCloseBoard" />
         </StackPanel>
