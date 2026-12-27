@@ -57,6 +57,7 @@
 
     const pane = document.createElement('div');
     pane.className = 'pane';
+    pane.dataset.session = id; // E2E 시험이 칸을 세션으로 찾는다
     const head = document.createElement('div');
     head.className = 'pane-head';
     const titleEl = document.createElement('span');
@@ -366,6 +367,15 @@
       const tail = lines.filter((l) => l.trim()).slice(-12);
       return { id, cols: entry.term.cols, rows: entry.term.rows, ruleWidth: rule.length ? rule[rule.length - 1] : null, tail };
     }),
+    // 세션 하나의 버퍼 전체(화면에 없어도). 지나간 줄까지 찾아야 할 때 쓴다.
+    text: (id) => {
+      const entry = terms.get(id);
+      if (!entry) return null;
+      const buf = entry.term.buffer.active;
+      const lines = [];
+      for (let y = 0; y < buf.length; y++) lines.push(buf.getLine(y)?.translateToString(true) ?? '');
+      return lines.join('\n');
+    },
   };
 
   post({ t: 'ready', ms: Math.round(performance.now()) });

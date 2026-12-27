@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using Xunit.Abstractions;
 using System.Text.RegularExpressions;
 using MultiSessionManager.Agents;
@@ -145,6 +145,78 @@ public sealed class CodexLiveTests
             try { Directory.Delete(work, recursive: true); } catch (IOException) { }
         }
         Assert.False(File.Exists(Path.Combine(work, "osc.txt")), "거절했으니 파일이 없어야 한다");
+    }
+
+    // 겨루기처럼 첫 지시를 실행 인자로 넘긴 턴도 끝을 알려야 한다.
+    [CodexLiveFact]
+    public void Codex_reports_the_end_of_a_turn_started_by_the_initial_prompt()
+    {
+        var exe = AgentProcess.Locate("codex", null) ?? throw new InvalidOperationException("codex 가 PATH 에 없습니다");
+        var codex = new CodexAdapter(exe) { ExtraArguments = ["-c", "check_for_update_on_startup=false"] };
+        // 앱처럼 msm_review MCP 서버를 붙여 본다(주소는 닿지 않아도 서버 프로세스는 뜬다).
+        if (Environment.GetEnvironmentVariable("MSM_CODEX_WITH_MCP") is { Length: > 0 } app)
+        {
+            codex.VaultExecutable = app;
+            codex.ReviewUrl = _ => "http://127.0.0.1:9/delegate/0000/x";
+        }
+        var work = Path.Combine(Environment.GetEnvironmentVariable("MSM_CODEX_WORK_ROOT") ?? Path.GetTempPath(), "msm-codex-init-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(work);
+        // 겨루기 작업 트리처럼 git 저장소로 만든다(Codex 가 신뢰를 묻는다).
+        RunGit(work, "init", "-q");
+        var record = new SessionRecord { Agent = "codex", WorkingDirectory = work, Title = "codex-init", InitialPrompt = "What is 20000 plus 4321? Reply with the number only." };
+        codex.Initialize(record);
+        var launch = codex.Prepare(record, int.TryParse(Environment.GetEnvironmentVariable("MSM_CODEX_COLS"), out var cols) ? cols : 120, 40);
+        record.LastStartedAt = DateTimeOffset.Now;
+        var scanner = new OscNotificationScanner();
+        var seen = new List<string>();
+        try
+        {
+            using var term = new LiveTerminal(launch.StartInfo, text => { lock (seen) seen.AddRange(scanner.Feed(text)); });
+            var deadline = DateTime.UtcNow.AddSeconds(120);
+            var answered = 0;
+            // 앱의 xterm 처럼 "이 터미널이 포커스를 받았다"(CSI I)를 알려 본다.
+            if (Environment.GetEnvironmentVariable("MSM_CODEX_FOCUS") == "1") { Thread.Sleep(3000); term.Write("\u001b[I"); }
+            while (DateTime.UtcNow < deadline && !Regex.IsMatch(term.Text, @"Worked\s*for"))
+            {
+                var tail = term.Text[Math.Max(0, term.Text.Length - 1500)..];
+                // 훅 신뢰 질문: MSM_CODEX_HOOKS_ANSWER 로 고른다(기본 3 = 신뢰하지 않고 계속).
+                if (answered < 3 && Regex.IsMatch(tail, @"without.{0,3}trusting|Continue\s*without\s*trusting")) { term.Write(Environment.GetEnvironmentVariable("MSM_CODEX_HOOKS_ANSWER") ?? "3"); answered++; Thread.Sleep(1500); }
+                // 0.174 의 새 신뢰 질문은 글자를 띄어 쓰지 않고 그린다("Trust and continue" 가 "Trustandcontinue" 로 보일 수 있다).
+                else if (answered < 3 && Regex.IsMatch(tail, @"Trust\s*and\s*continue|Do\s*you\s*trust|Trust\s*this|trust\s*the")) { term.Write("\r"); answered++; Thread.Sleep(1500); }
+                Thread.Sleep(300);
+            }
+            _out.WriteLine($"신뢰 응답 {answered}번 · 화면 끝: " + term.Text[Math.Max(0, term.Text.Length - 600)..]);
+            Assert.Matches(@"Worked\s*for", term.Text);
+            Assert.True(WaitSeen(seen, m => CodexNotifications.Classify(m) == AgentActivity.Waiting), "첫 지시 턴의 끝 알림이 와야 한다: " + string.Join(" | ", seen));
+            _out.WriteLine("알림: " + string.Join(" | ", seen));
+        }
+        finally
+        {
+            ForgetTrust(Path.GetFileName(work));
+            codex.Bind(record, new HashSet<string>());
+            if (!codex.NeedsBinding(record)) RunQuiet(codex, ["delete", "--force", record.AgentSessionId]);
+            _out.WriteLine("지운 대화: " + record.AgentSessionId);
+            try { Directory.Delete(work, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    // 신뢰를 고르면 ~/.codex/config.toml 에 [projects."<폴더>"] 가 남는다. 이 시험이 만든 폴더 것만 뺀다.
+    private static void ForgetTrust(string mark)
+    {
+        var config = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex", "config.toml");
+        if (!File.Exists(config)) return;
+        var text = File.ReadAllText(config);
+        var pattern = @"(?ms)^\[projects\.[^\]\n]*" + Regex.Escape(mark) + @"[^\]\n]*\]\r?\n(?:(?!^\[).*\n?)*";
+        var cleaned = Regex.Replace(text, pattern, "");
+        if (cleaned != text) File.WriteAllText(config, cleaned);
+    }
+
+    private static void RunGit(string dir, params string[] args)
+    {
+        var psi = new System.Diagnostics.ProcessStartInfo("git") { WorkingDirectory = dir, UseShellExecute = false, CreateNoWindow = true };
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        using var p = System.Diagnostics.Process.Start(psi)!;
+        p.WaitForExit(15000);
     }
 
     private static void Ask(LiveTerminal term, string prompt, string? expect)

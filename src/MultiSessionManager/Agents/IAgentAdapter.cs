@@ -1,4 +1,4 @@
-using MultiSessionManager.Pty;
+﻿using MultiSessionManager.Pty;
 using MultiSessionManager.Sessions;
 
 namespace MultiSessionManager.Agents;
@@ -29,8 +29,11 @@ public interface IAgentAdapter
     /// </summary>
     bool FollowsReportedConversation => false;
 
-    /// <summary>Hook 대신 터미널 알림(OSC 9)으로 턴 끝 · 승인 요청을 알리는지. 그러면 세션이 출력에서 알림을 읽는다.</summary>
-    bool ReportsByTerminalNotifications => false;
+    /// <summary>
+    /// 이 세션의 CLI 가 Hook 대신 터미널 알림(OSC 9)으로 턴 끝 · 승인 요청을 알리는지. 그러면 세션이 출력에서 알림을 읽는다.
+    /// 세션을 받는 까닭: 앱은 <see cref="AgentRouter"/> 를 거쳐 부르므로, 세션의 CLI 를 보고 답해야 한다.
+    /// </summary>
+    bool ReportsByTerminalNotifications(SessionRecord session) => false;
 
     /// <summary>
     /// CLI 가 남긴 기록에서 이 세션의 대화 ID 를 찾아 넣는다. 바꿨으면 true.

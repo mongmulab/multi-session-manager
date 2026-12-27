@@ -1,9 +1,10 @@
 // WebView2 원격 디버깅 포트에 붙어 실제 입력 경로(xterm textarea → onData → C# → ConPTY)로 키를 넣고 화면을 읽는다.
 // 사용: node cdp.mjs <port> <outDir> <step...>
-//   key:<Enter|Down|Escape|Backspace>   text:<문자열>   ime:<한글>   wait:<ms>
+//   key:<Enter|ShiftEnter|Down|Escape|Backspace>   text:<문자열>   ime:<한글>   wait:<ms>
 //   shot:<file.png>            screen:<file.txt>
 //   eval:<식>                  결과를 JSON 한 줄로 표준출력에 찍는다
 //   drag:<x1>,<y1>,<x2>,<y2>   마우스로 끈다(페이지 좌표)
+//   focus:<세션 id>             그 세션 칸의 입력에 포커스(뒤의 key · text 가 그 칸으로 간다)
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -35,6 +36,7 @@ function hangulStages(ch) {
 
 const KEYS = {
   Enter: { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' },
+  ShiftEnter: { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers: 8 },
   Down: { key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 },
   Escape: { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 },
   Backspace: { key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 },
@@ -68,6 +70,9 @@ for (const step of steps) {
       await send('Input.insertText', { text: ch });
       await sleep(25);
     }
+  } else if (kind === 'focus') {
+    const ok = await evaluate(`(() => { const t = document.querySelector('.pane[data-session="${arg}"] textarea'); t?.focus(); return !!t; })()`);
+    if (!ok) throw new Error('pane not found: ' + arg);
   } else if (kind === 'wait') {
     await sleep(Number(arg));
   } else if (kind === 'shot') {

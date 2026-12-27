@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using MultiSessionManager.Agents;
 using MultiSessionManager.Localization;
@@ -206,7 +206,7 @@ public sealed class Session : INotifyPropertyChanged
         Status = SessionStatus.Starting;
         StatusDetail = "";
         Activity = AgentActivity.Unknown;
-        var scanner = adapter.ReportsByTerminalNotifications ? new OscNotificationScanner() : null;
+        var scanner = adapter.ReportsByTerminalNotifications(Record) ? new OscNotificationScanner() : null;
         _notifications = scanner;
         _typedSinceEnter = false;
         PseudoConsoleProcess? started = null;
@@ -222,7 +222,12 @@ public sealed class Session : INotifyPropertyChanged
                         Output?.Invoke(this, text);
                         if (scanner is null) return;
                         foreach (var message in scanner.Feed(text))
-                            ActivityHint?.Invoke(this, CodexNotifications.Classify(message));
+                        {
+                            var hint = CodexNotifications.Classify(message);
+                            // 턴 끝 · 승인 알림은 드물다(턴마다 한두 번). 상태가 안 바뀔 때 원인을 가리려고 남긴다.
+                            AppLog.Info($"터미널 알림 {Id} {hint} {message.Length}자");
+                            ActivityHint?.Invoke(this, hint);
+                        }
                     },
                     code => OnExited(started, code));
                 return (p, launch.Resumes);

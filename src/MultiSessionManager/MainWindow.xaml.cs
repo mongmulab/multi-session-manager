@@ -2,6 +2,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Reflection;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -190,7 +191,11 @@ public partial class MainWindow : Window
 
     private static Task<CoreWebView2Environment> CreateWebEnvironmentAsync()
     {
-        var userData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MultiSessionManager", "WebView2");
+        // WEBVIEW2_USER_DATA_FOLDER 가 있으면 그 폴더. 시험 · 실험용으로 띄운 앱이 평소 앱과 같은 브라우저 프로세스에
+        // 붙지 않게 한다(붙으면 원격 디버깅 포트 같은 브라우저 인자도 무시된다).
+        var userData = Environment.GetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER") is { Length: > 0 } custom
+            ? custom
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MultiSessionManager", "WebView2");
         return CoreWebView2Environment.CreateAsync(null, userData);
     }
 
@@ -232,6 +237,7 @@ public partial class MainWindow : Window
         }
 
         _bridge.Connect(Web.CoreWebView2, Path.Combine(AppContext.BaseDirectory, "Web"), Loc.Language);
+        OpenTestControl();
 
         // 첫 실행 안내는 터미널 페이지를 띄워 둔 뒤에 연다. 뒤에서 세션이 먼저 준비된다.
         if (!App.Settings.WelcomeShown && !SkipWelcome)
@@ -1168,9 +1174,48 @@ public partial class MainWindow : Window
         _manager.Save();
         // 세션 정리(Claude 의 종료 훅까지)는 몇 초 걸릴 수 있다. 창은 먼저 내려 바로 닫힌 것처럼 보이게 한다.
         Hide();
+        _testControl?.Dispose();
         _bridge.Dispose();
         _manager.Dispose();
         _hooks?.Dispose();
+    }
+
+    // E2E 시험 통로. 시험용 환경 변수가 없으면 열지 않는다(Testing/TestControl.cs).
+    private Testing.TestControl? _testControl;
+
+    private void OpenTestControl()
+    {
+        try
+        {
+            _testControl = Testing.TestControl.FromEnvironment((op, body) => Dispatcher.InvokeAsync(() => OnTestCommand(op, body)).Task.Unwrap());
+            if (_testControl is not null) AppLog.Info($"시험 통로 127.0.0.1:{_testControl.Port}");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("시험 통로를 열지 못했습니다", ex);
+        }
+    }
+
+    // 명령은 넷뿐이다: 세션에 입력 넣기, 세션 버퍼 읽기, 칸 목록, 칸별 마지막 줄. 그 밖의 것은 받지 않는다.
+    private async Task<string> OnTestCommand(string op, JsonElement body)
+    {
+        string? Id() => body.TryGetProperty("id", out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        switch (op)
+        {
+            case "input":
+                if (Find(Id()) is null || !body.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.String)
+                    return """{"ok":false}""";
+                _bridge.SimulateInput(Id()!, data.GetString()!);
+                return """{"ok":true}""";
+            case "text":
+                return "{\"value\":" + await _bridge.ReadPageAsync($"window.__msm.text({JsonSerializer.Serialize(Id() ?? "")})") + "}";
+            case "panes":
+                return "{\"value\":" + await _bridge.ReadPageAsync("[...document.querySelectorAll('.pane')].map(p => [p.dataset.session, p.querySelector('.pane-title')?.textContent ?? ''])") + "}";
+            case "snapshot":
+                return "{\"value\":" + await _bridge.ReadPageAsync("window.__msm.snapshot()") + "}";
+            default:
+                return """{"ok":false,"error":"unknown"}""";
+        }
     }
 
     private Session? Selected => SessionList.SelectedItem as Session;

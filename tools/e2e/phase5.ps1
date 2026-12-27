@@ -1,0 +1,366 @@
+﻿param(
+    [string]$Exe = (Join-Path $PSScriptRoot "..\..\src\MultiSessionManager\bin\Debug\net9.0-windows\MultiSessionManager.exe"),
+    [string]$OutDir = (Join-Path $env:TEMP "msm-e2e-phase5"),
+    [string]$ConfigDir = (Join-Path $env:TEMP "msm-e2e-config"),
+    [string]$DemoRoot = "D:\lab\msm-demo",
+    [int]$Port = 0,  # 앱 시험 통로(MSM_TEST_CONTROL_PORT). 0 이면 띄우기 직전에 빈 포트를 고른다
+    [switch]$SkipRelay,
+    [switch]$SkipChain,
+    [switch]$SkipContest,
+    [switch]$ReuseConfig  # 앞에서 만든 시험 설정을 그대로 쓴다(복사에 10분쯤 걸린다)
+)
+# 5단계 E2E: 세션 오케스트레이션(0.14) 세 가지를 실제 앱 화면으로 끝까지 돌린다.
+#  A. 세션끼리 일 넘기기: planner 칸의 Claude 가 list_sessions → ask_session(권한 확인 · 앱 확인 창) → worker 가 answer_request → get_answer
+#  B. 작업 사슬: 저장해 둔 2단계 사슬을 사슬 창에서 시작 → worker 391 → planner 400
+#  C. 같은 과제 겨루기: race 저장소에서 Claude · Codex 로 겨루기 → 둘 다 끝남 → 교차 리뷰(저장소 허락) → Claude 고르기
+# Claude 는 시험용 설정(acceptEdits, Haiku). Codex 는 사용자 설정 그대로라, 끝나면 시험이 만든 Codex 대화 · 신뢰 항목을 지운다.
+$ErrorActionPreference = "Stop"
+Import-Module (Join-Path $PSScriptRoot "AppDriver.psm1") -Force
+Add-Type -ReferencedAssemblies UIAutomationClient, UIAutomationTypes, WindowsBase @"
+using System;
+using System.Threading;
+using System.Windows.Automation;
+public static class MsmUia {
+  // 모달 창을 여는 버튼은 Invoke 가 창이 닫힐 때까지 돌아오지 않을 수 있다. 다른 스레드에서 누르고 잠깐만 기다린다.
+  public static void InvokeSoon(AutomationElement e) {
+    var t = new Thread(() => { try { ((InvokePattern)e.GetCurrentPattern(InvokePattern.Pattern)).Invoke(); } catch { } });
+    t.IsBackground = true; t.Start(); t.Join(1500);
+  }
+}
+"@
+New-Item -ItemType Directory -Force $OutDir | Out-Null
+$state = Join-Path $OutDir "state.json"
+$settingsFile = Join-Path $OutDir "settings.json"
+$started = Get-Date
+
+# ── 실습 폴더 ──
+$plan = Join-Path $DemoRoot "orch-plan"
+$work = Join-Path $DemoRoot "orch-work"
+$race = Join-Path $DemoRoot "race"
+$raceTrees = Join-Path $DemoRoot "race-worktrees"
+$contestName = "e2e"
+foreach ($d in @($race, $raceTrees)) { if (Test-Path $d) { Remove-Item -Recurse -Force $d } }
+foreach ($d in @($plan, $work, $race)) { New-Item -ItemType Directory -Force $d | Out-Null }
+git -C $race init -q -b main
+Set-Content (Join-Path $race "README.md") "race demo" -Encoding utf8
+git -C $race add -A
+git -C $race -c user.name=e2e -c user.email=e2e@example.invalid commit -q -m init
+$trusted = @($plan, $work, $race, (Join-Path $raceTrees "$contestName-claude"))
+if (-not ($ReuseConfig -and (Test-Path (Join-Path $ConfigDir "settings.json")))) {
+    python (Join-Path $PSScriptRoot "clone_config.py") $ConfigDir "--permission-mode=acceptEdits" @($trusted | ForEach-Object { $_ -replace '\\', '/' })
+    if ($LASTEXITCODE) { throw "시험 설정을 만들지 못했습니다" }
+}
+$testEnv = Get-MsmTestEnvironment $ConfigDir
+$testEnv["MSM_SETTINGS_FILE"] = $settingsFile
+$testEnv["WEBVIEW2_USER_DATA_FOLDER"] = Join-Path $OutDir "webview2"
+# 앱 시험 통로: 이 실행에서만 쓰는 토큰. WebView2 원격 디버깅 포트는 런타임에 따라 열리지 않아 쓰지 않는다.
+# 고정 포트는 Windows 예약 범위(Hyper-V · WinNAT, netsh int ipv4 show excludedportrange)에 걸릴 수 있다. 9338 이 그랬다.
+if ($Port -eq 0) {
+    $probe = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+    $probe.Start(); $Port = $probe.LocalEndpoint.Port; $probe.Stop()
+}
+$controlToken = -join ((1..32) | ForEach-Object { '{0:x}' -f (Get-Random -Maximum 16) })
+$testEnv["MSM_TEST_CONTROL_PORT"] = "$Port"
+$testEnv["MSM_TEST_CONTROL_TOKEN"] = $controlToken
+
+$codexConfig = Join-Path $env:USERPROFILE ".codex\config.toml"
+$codexBefore = if (Test-Path $codexConfig) { Get-Content $codexConfig -Raw -Encoding UTF8 } else { $null }
+
+$sessions = @(
+    @{ Id = "s0"; Title = "planner"; WorkingDirectory = $plan; Agent = "claude"; AgentSessionId = [guid]::NewGuid().ToString() },
+    @{ Id = "s1"; Title = "worker"; WorkingDirectory = $work; Agent = "claude"; AgentSessionId = [guid]::NewGuid().ToString() },
+    @{ Id = "s2"; Title = "race"; WorkingDirectory = $race; Agent = "claude"; AgentSessionId = [guid]::NewGuid().ToString() }
+)
+$layout = @{ Mode = 2; Slots = @("s0", "s1"); Focus = 0; ColumnRatio = 0.5; RowRatio = 0.5 }
+@{ Version = 1; Sessions = $sessions; ActiveSessionId = "s0"; Layout = $layout } | ConvertTo-Json -Depth 5 | Set-Content $state -Encoding utf8
+
+$chain = @{
+    Name = "e2e chain"; CarryAnswer = $true; StepTimeoutMinutes = 10
+    Steps = @(
+        @{ SessionId = "s1"; Instruction = "Compute 17 * 23. Do not use any tools other than answer_request." },
+        @{ SessionId = "s0"; Instruction = "Add 9 to the number the previous step sent. Do not use any tools other than answer_request." }
+    )
+}
+@{
+    Language = "ko"; WelcomeShown = $true; ShowUsage = $false; AgyPluginAsked = $true
+    Delegate = @{ SessionTool = $true; SessionToolConfirm = $true; SessionMaxPerHour = 10 }
+    Chains = @($chain)
+} | ConvertTo-Json -Depth 6 | Set-Content $settingsFile -Encoding utf8
+
+# ── 판정 · 도구 ──
+$results = [System.Collections.Generic.List[object]]::new()
+function Skip([string]$Name, [string]$Detail) {
+    $results.Add([pscustomobject]@{ Check = $Name; Ok = $null; Detail = $Detail })
+    "SKIP {0} — {1}" -f $Name, $Detail
+}
+function Check([string]$Name, [bool]$Ok, [string]$Detail) {
+    $results.Add([pscustomobject]@{ Check = $Name; Ok = $Ok; Detail = $Detail })
+    "{0} {1} — {2}" -f ($(if ($Ok) { "PASS" } else { "FAIL" })), $Name, $Detail
+}
+function Ctl([string]$op, [hashtable]$body = @{}) {
+    $json = [System.Text.Encoding]::UTF8.GetBytes(($body | ConvertTo-Json -Compress))
+    Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$Port/test/$controlToken/$op" -Body $json -ContentType "application/json; charset=utf-8" -TimeoutSec 30
+}
+# 앱이 막 떠서 통로가 아직 열리지 않았으면 빈 글로 본다(기다리는 쪽이 다시 묻는다).
+function Text([string]$id) { try { $t = (Ctl "text" @{ id = $id }).value } catch { $t = $null }; if ($null -eq $t) { "" } else { [string]$t } }
+# 단계: text:<글> · key:<Enter|Escape> · wait:<ms>. 칸에서 친 것과 같은 길로 세션에 들어간다.
+$Keys = @{ Enter = "`r"; Escape = [string][char]27 }
+function Send([string]$id, [string[]]$steps) {
+    foreach ($step in $steps) {
+        $kind, $arg = $step -split ':', 2
+        switch ($kind) {
+            "text" { Ctl "input" @{ id = $id; data = $arg } | Out-Null }
+            "key" { Ctl "input" @{ id = $id; data = $Keys[$arg] } | Out-Null }
+            "wait" { Start-Sleep -Milliseconds ([int]$arg) }
+        }
+    }
+}
+function Item([string]$title) { @(Get-MsmListText $app) | Where-Object { $_ -like "$title |*" } | Select-Object -First 1 }
+function Status([string]$title) { ((Item $title) -split ' \| ')[1] }
+$UIA = [System.Windows.Automation.AutomationElement]
+$Tree = [System.Windows.Automation.TreeScope]
+function Cond($prop, $value) { New-Object System.Windows.Automation.PropertyCondition $prop, $value }
+function Windows() { @($UIA::RootElement.FindAll($Tree::Children, (Cond $UIA::ProcessIdProperty $app.Id))) }
+# 이 프로세스의 창 가운데 AutomationId 가 $id 인 컨트롤을 가진 첫 창
+function WindowWith([string]$id, [int]$Seconds = 15) {
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    do {
+        foreach ($w in Windows) {
+            $hit = $w.FindFirst($Tree::Descendants, (Cond $UIA::AutomationIdProperty $id))
+            if ($hit) {
+                # 대화 창은 주인 창 아래에 잡힌다. 그 컨트롤을 품은 가장 가까운 창을 돌려준다.
+                $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+                $e = $hit
+                while ($e -and $e.Current.ControlType -ne [System.Windows.Automation.ControlType]::Window) { $e = $walker.GetParent($e) }
+                if ($e) { return $e } else { return $w }
+            }
+        }
+        Start-Sleep -Milliseconds 300
+    } while ((Get-Date) -lt $deadline)
+    $null
+}
+function WindowTitled([string]$title, [int]$Seconds = 15) {
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    do {
+        $w = Windows | Where-Object { $_.Current.Name -eq $title } | Select-Object -First 1
+        if ($w) { return $w }
+        Start-Sleep -Milliseconds 300
+    } while ((Get-Date) -lt $deadline)
+    $null
+}
+function ById($root, [string]$id) { $root.FindFirst($Tree::Descendants, (Cond $UIA::AutomationIdProperty $id)) }
+function Buttons($root, [string]$name) {
+    $c = New-Object System.Windows.Automation.AndCondition @((Cond $UIA::ControlTypeProperty ([System.Windows.Automation.ControlType]::Button)), (Cond $UIA::NameProperty $name))
+    @($root.FindAll($Tree::Descendants, $c))
+}
+function Press($element) { [MsmUia]::InvokeSoon($element) }
+function AllText($root) {
+    $textType = Cond $UIA::ControlTypeProperty ([System.Windows.Automation.ControlType]::Text)
+    $names = foreach ($t in $root.FindAll($Tree::Descendants, $textType)) { $t.Current.Name }
+    @($names) -join " / "
+}
+# 앱 메뉴(톱니)에서 항목을 누른다. 메뉴는 따로 뜨는 창이라 프로세스의 창 전체에서 찾는다.
+function AppMenu([string]$name) {
+    Press (ById (Get-MsmRoot $app) "AppMenuButton")
+    $deadline = (Get-Date).AddSeconds(5)
+    do {
+        $c = New-Object System.Windows.Automation.AndCondition @((Cond $UIA::ControlTypeProperty ([System.Windows.Automation.ControlType]::MenuItem)), (Cond $UIA::NameProperty $name))
+        foreach ($w in Windows) { $m = $w.FindFirst($Tree::Descendants, $c); if ($m) { Press $m; return } }
+        Start-Sleep -Milliseconds 200
+    } while ((Get-Date) -lt $deadline)
+    throw "메뉴 '$name' 을 찾지 못했습니다"
+}
+function WaitUntil([scriptblock]$Done, [int]$Seconds, [scriptblock]$Each = {}) {
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    do {
+        & $Each
+        if (& $Done) { return $true }
+        Start-Sleep -Milliseconds 700
+    } while ((Get-Date) -lt $deadline)
+    [bool](& $Done)
+}
+function Ready([string]$id) { (Text $id) -match '─{20,}' }
+# 상태줄 단추(사슬 · 겨루기)는 숨으면 UI Automation 에서 빠진다. 매번 새로 찾는다.
+function BarButton([string]$id) { $b = ById (Get-MsmRoot $app) $id; if ($b -and -not $b.Current.IsOffscreen) { $b.Current.Name } else { "" } }
+function PaneOf([string]$pattern) {
+    $panes = (Ctl "panes").value
+    ($panes | Where-Object { $_[1] -match $pattern } | Select-Object -First 1)[0]
+}
+
+$app = Start-MsmApp -Exe $Exe -State $state -Environment $testEnv
+try {
+    $ok = WaitUntil { (Ready "s0") -and (Ready "s1") } 90
+    Check "처음: planner · worker Claude 가 입력을 기다림" $ok ((@(Get-MsmListText $app)) -join " // ")
+    Set-MsmActive $app | Out-Null
+
+    # ── A. 세션끼리 일 넘기기 ──
+    if (-not $SkipRelay) {
+        Send "s0" @("text:Call list_sessions. Then call ask_session to send this message to the session titled worker: What is 17 * 23? Reply with the number only. Then call get_answer and wait for the reply, and tell me the number.", "wait:700", "key:Enter")
+        $script:approved = 0; $script:dialog = $null; $script:seenWindows = @{}
+        $ok = WaitUntil { (Text "s0") -match 'get_answer[\s\S]*\b391\b' } 240 {
+            if ((Status "planner") -match '확인 필요') { Send "s0" @("wait:500", "key:Enter"); $script:approved++; Start-Sleep -Seconds 2 }
+            # 확인 창은 '넣기' 단추로 찾는다(제목만으로는 못 찾은 적이 있다). 본 창 이름은 진단용으로 남긴다.
+            foreach ($w in Windows) {
+                $script:seenWindows[$w.Current.Name] = 1
+                $b = Buttons $w "넣기"
+                if ($b.Count) { $script:dialog = "$($w.Current.Name) / " + (AllText $w); Press $b[0]; Start-Sleep -Seconds 1; break }
+            }
+        }
+        $worker = Text "s1"
+        Check "넘기기: Claude 권한 확인을 거침" ($script:approved -ge 1) "권한 확인에 Enter $($script:approved)번"
+        Check "넘기기: 앱 확인 창에 보낸 쪽 · 받는 쪽 · 글" ($script:dialog -match 'planner' -and $script:dialog -match 'worker' -and $script:dialog -match '17') "$($script:dialog) · 본 창: $($script:seenWindows.Keys -join ', ')"
+        Check "넘기기: worker 입력칸에 요청이 들어감" ($worker -match '요청 번호' -and $worker -match '17 \* 23') (($worker -split "`n" | Where-Object { $_ -match '요청 번호|answer_request' } | Select-Object -First 3) -join " / ")
+        Check "넘기기: worker 가 answer_request 로 답함" ($worker -match 'answer_request') ""
+        Check "넘기기: planner 가 get_answer 로 391 을 받음" $ok (((Ctl "snapshot").value | Where-Object id -eq "s0").tail | Select-Object -Last 6) -join " / "
+        Save-MsmShot $app (Join-Path $OutDir "p5_a_relay.png")
+        WaitUntil { (Status "planner") -match '입력 대기' -and (Status "worker") -match '입력 대기' } 60 | Out-Null
+    }
+
+    # ── B. 작업 사슬 ──
+    if (-not $SkipChain) {
+        # 버퍼 길이는 Claude 가 화면을 다시 그리면 줄어들 수 있다. 사슬 머리 뒤에 나온 것으로 판정한다.
+        function After([string]$t, [string]$mark) { $i = $t.LastIndexOf($mark); if ($i -lt 0) { "" } else { $t.Substring($i) } }
+        AppMenu "작업 사슬…"
+        $dlg = WindowWith "SavedBox"  # StackPanel(StepRows)은 UI Automation 에 나오지 않는다
+        $chainName = if ($dlg) { try { (ById $dlg "NameBox").GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch { "" } } else { "" }
+        Check "사슬: 사슬 창이 열리고 저장한 사슬이 골라져 있음" ($chainName -eq 'e2e chain') "이름 칸 '$chainName'"
+        if (-not $dlg) {
+            Save-MsmShot $app (Join-Path $OutDir "p5_b_nodialog.png")
+            throw ("사슬 창을 찾지 못했습니다. 창: " + ((Windows | ForEach-Object { "$($_.Current.Name)[$($_.Current.ClassName)] " + (AllText $_).Substring(0, [math]::Min(300, (AllText $_).Length)) }) -join " || "))
+        }
+        Press (ById $dlg "StartButton")
+        $seen = [System.Collections.Generic.List[string]]::new()
+        $ok = WaitUntil { (After (Text "s0") "'e2e chain' 2/2") -match '\b400\b' -and (Status "planner") -match '입력 대기' } 300 {
+            $n = BarButton "ChainStatus"
+            if ($n -and ($seen.Count -eq 0 -or $seen[$seen.Count - 1] -ne $n)) { $seen.Add($n) }
+        }
+        $w1 = After (Text "s1") "작업 사슬 'e2e chain' 1/2"
+        $w0 = After (Text "s0") "작업 사슬 'e2e chain' 2/2"
+        Check "사슬: 1단계 worker 에 사슬 머리 · 지시" ($w1 -match "작업 사슬 'e2e chain' 1/2") (($w1 -split "`n" | Where-Object { $_ -match '작업 사슬' } | Select-Object -First 1))
+        Check "사슬: 2단계 planner 에 앞 결과 391 이 붙음" ($w0 -match "작업 사슬 'e2e chain' 2/2" -and $w0 -match '391') ""
+        Check "사슬: planner 가 400 을 냄" $ok ""
+        Start-Sleep -Seconds 4
+        Check "사슬: 상태줄 사슬 표시가 진행을 보이고 끝나면 사라짐" ((($seen -join " → ") -match '사슬 1/2') -and -not (BarButton "ChainStatus")) ("표시 변화: " + ($seen -join " → "))
+        Save-MsmShot $app (Join-Path $OutDir "p5_b_chain.png")
+    }
+
+    # ── C. 같은 과제 겨루기 ──
+    if (-not $SkipContest) {
+        Select-MsmSession $app 2
+        Start-Sleep -Milliseconds 500
+        AppMenu "같은 과제 겨루기…"
+        $dlg = WindowWith "TaskBox"
+        if (-not $dlg) { throw "겨루기 창이 열리지 않았습니다" }
+        (ById $dlg "TaskBox").GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue("Create a file named hello.txt containing the single line: hello. Change nothing else.")
+        (ById $dlg "NameBox").GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($contestName)
+        $boxes = @($dlg.FindAll($Tree::Descendants, (Cond $UIA::ControlTypeProperty ([System.Windows.Automation.ControlType]::CheckBox))))
+        foreach ($b in $boxes) {
+            $want = $b.Current.Name -match 'Claude|Codex'
+            $tp = $b.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+            if (($tp.Current.ToggleState -eq 'On') -ne $want) { $tp.Toggle() }
+        }
+        Check "겨루기: 시작 창에서 Claude · Codex 고름" ($boxes.Count -ge 2) (($boxes | ForEach-Object { "$($_.Current.Name)=$($_.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState)" }) -join ", ")
+        Press (Buttons $dlg "시작")[0]
+        $ok = WaitUntil { (Test-Path (Join-Path $raceTrees "$contestName-claude")) -and (Test-Path (Join-Path $raceTrees "$contestName-codex")) } 30
+        $branches = (git -C $race branch --list "msm/*") -join ","
+        Check "겨루기: CLI 마다 작업 트리 · 브랜치" $ok $branches
+        Start-Sleep -Seconds 3
+        $codexId = PaneOf "$contestName · Codex"
+        $claudeId = PaneOf "$contestName · Claude"
+        $board = WindowWith "ReviewButton"
+        Check "겨루기: 판이 열림" ($null -ne $board) ""
+        $answered = @{}; $script:codexPrompts = [System.Collections.Generic.List[string]]::new(); $script:claudePrompts = [System.Collections.Generic.List[string]]::new(); $script:claudeAsks = 0
+        $ok = WaitUntil { (BarButton "ContestStatus") -match '겨루기 2/2' } 420 {
+            # Codex 는 사용자 설정이라 처음 여는 폴더에서 신뢰 · 훅 검토를 묻는다. 앞의 실측 시험과 같이 넘긴다.
+            $tail = Text $codexId
+            $tail = $tail.Substring([math]::Max(0, $tail.Length - 1500))
+            $key = $null
+            # Codex 0.174 의 신뢰 질문은 글자를 띄우지 않고 그릴 때가 있다("Trustandcontinue"). 공백을 \s* 로 본다.
+            if ($tail -match 'without.{0,3}trusting') { $key = @("text:3") }
+            elseif ($tail -match 'Trust\s*and\s*continue|Do\s*you\s*trust|trust\s*the\s*(contents|files)|Trust\s*this') { $key = @("key:Enter") }
+            elseif ($tail -match 'Would\s*you\s*like\s*to\s*(run|make)|Allow\s*command|approve\s*this') { $key = @("key:Enter") }
+            if ($key) {
+                $sig = $tail.GetHashCode()
+                if (-not $answered.ContainsKey($sig)) { $answered[$sig] = 1; $script:codexPrompts.Add(($tail -replace '\s+', ' ').Substring([math]::Max(0, ($tail -replace '\s+', ' ').Length - 200))); Send $codexId ($key + @("wait:300")); Start-Sleep -Seconds 2 }
+            }
+            # Claude 참가자가 확인을 기다리면 무엇을 묻는지 남기고 허락한다(시험 작업 트리 안의 일이다).
+            if ($script:claudeAsks -lt 5 -and ((@(Get-MsmListText $app) | Where-Object { $_ -match "$contestName · Claude" }) -join "") -match '확인 필요') {
+                $t = Text $claudeId
+                $script:claudePrompts.Add((($t.Substring([math]::Max(0, $t.Length - 600))) -replace '\s+', ' '))
+                Send $claudeId @("key:Enter", "wait:300"); $script:claudeAsks++; Start-Sleep -Seconds 2
+            }
+        }
+        $c1 = Join-Path $raceTrees "$contestName-claude\hello.txt"; $c2 = Join-Path $raceTrees "$contestName-codex\hello.txt"
+        Check "겨루기: 둘 다 끝남(상태줄 겨루기 2/2)" $ok ("상태줄 '$(BarButton "ContestStatus")' · 판: " + (AllText $board))
+        Check "겨루기: 각 작업 트리에 hello.txt" ((Test-Path $c1) -and (Test-Path $c2)) "Claude $(Test-Path $c1) · Codex $(Test-Path $c2) · Codex 프롬프트 응답 $($answered.Count)번"
+        Save-MsmShot $app (Join-Path $OutDir "p5_c1_done.png")
+        Set-Content (Join-Path $OutDir "p5_c_codex.txt") (Text $codexId) -Encoding utf8
+        Set-Content (Join-Path $OutDir "p5_c_claude.txt") (Text $claudeId) -Encoding utf8
+        Check "겨루기: 참가자 확인 질문 기록" $true ("Codex: " + ($script:codexPrompts -join " || ") + " · Claude($($script:claudeAsks)): " + ($script:claudePrompts -join " || "))
+
+        # 교차 리뷰: 저장소 허락을 한 번 묻는다.
+        Press (ById $board "ReviewButton")
+        $allowBtn = $null
+        $deadline = (Get-Date).AddSeconds(15)
+        do { foreach ($w in Windows) { $b = Buttons $w "허락하고 리뷰"; if ($b.Count) { $allowBtn = $b[0]; break } }; Start-Sleep -Milliseconds 300 } while (-not $allowBtn -and (Get-Date) -lt $deadline)
+        Check "교차 리뷰: 저장소 허락을 물음" ($null -ne $allowBtn) ""
+        if ($allowBtn) { Press $allowBtn }
+        $items = @(Get-MsmListText $app)
+        $claudeTitle = ($items | Where-Object { $_ -match "$contestName · Claude" } | Select-Object -First 1) -split ' \| ' | Select-Object -First 1
+        $codexTitle = ($items | Where-Object { $_ -match "$contestName · Codex" } | Select-Object -First 1) -split ' \| ' | Select-Object -First 1
+        $script:seenRun = $false
+        $ok = WaitUntil { $script:seenRun -and (Item $claudeTitle) -notmatch '리뷰 중' -and (Item $codexTitle) -notmatch '리뷰 중' } 600 {
+            if ((Item $claudeTitle) -match '리뷰 중' -or (Item $codexTitle) -match '리뷰 중') { $script:seenRun = $true }
+        }
+        Check "교차 리뷰: 두 참가자 리뷰가 돌고 끝남" $ok "Claude 쪽 '$(Item $claudeTitle)' · Codex 쪽 '$(Item $codexTitle)'"
+        Check "교차 리뷰: 실패 없음" ((Item $claudeTitle) -notmatch '리뷰 실패' -and (Item $codexTitle) -notmatch '리뷰 실패') ""
+        Save-MsmShot $app (Join-Path $OutDir "p5_c2_reviewed.png")
+
+        # 고르기: 첫 줄(Claude)
+        $board = WindowWith "ReviewButton"
+        Press (Buttons $board "고르기")[0]
+        $pickBtn = $null
+        $deadline = (Get-Date).AddSeconds(10)
+        # 확인 창은 주인 창 안쪽에 잡힌다. 제목 '하나 고르기' 인 창 요소를 찾아 그 안의 단추를 누른다.
+        $winType = New-Object System.Windows.Automation.AndCondition @((Cond $UIA::ControlTypeProperty ([System.Windows.Automation.ControlType]::Window)), (Cond $UIA::NameProperty "하나 고르기"))
+        do {
+            foreach ($w in Windows) {
+                $d = if ($w.Current.Name -eq "하나 고르기") { $w } else { $w.FindFirst($Tree::Descendants, $winType) }
+                if ($d) { $b = Buttons $d "고르기"; if ($b.Count) { $pickBtn = $b[0]; $pickText = AllText $d; break } }
+            }
+            Start-Sleep -Milliseconds 300
+        } while (-not $pickBtn -and (Get-Date) -lt $deadline)
+        Check "고르기: 확인 창에 합치는 명령" ($pickText -match 'git -C' -and $pickText -match "msm/$contestName-claude") $pickText
+        if ($pickBtn) { Press $pickBtn }
+        Start-Sleep -Seconds 2
+        $clip = try { Get-Clipboard -Raw } catch { $null }
+        $items = @(Get-MsmListText $app)
+        Check "고르기: Codex 세션이 닫힘" (-not ($items -match "$contestName · Codex")) ($items -join " // ")
+        # 원격 · 서비스 세션처럼 클립보드가 없는 곳에서 돌리면 확인하지 못한다. 실패가 아니라 따로 적는다.
+        if ($null -eq $clip) { Skip "고르기: 합치는 명령이 클립보드에" "이 실행 환경에서 클립보드를 읽을 수 없음" }
+        else { Check "고르기: 합치는 명령이 클립보드에" ($clip -match "merge msm/$contestName-claude") "$clip" }
+        Check "고르기: 작업 트리는 남아 있음" ((Test-Path $c1) -and (Test-Path $c2)) ""
+        Save-MsmShot $app (Join-Path $OutDir "p5_c3_picked.png")
+    }
+}
+finally {
+    try { Stop-MsmApp $app } catch { "앱 종료: $_" }
+    # 시험이 만든 Codex 대화를 지운다(작업 트리에서 연 것만).
+    Get-ChildItem (Join-Path $env:USERPROFILE ".codex\sessions") -Recurse -Filter "rollout-*.jsonl" -ErrorAction SilentlyContinue |
+        Where-Object { $_.LastWriteTime -gt $started } | ForEach-Object {
+            $head = Get-Content $_.FullName -TotalCount 1 -Encoding UTF8
+            if ($head -like "*race-worktrees*") {
+                $id = ($head | ConvertFrom-Json).payload.id
+                if ($id) { codex delete --force $id 2>$null | Out-Null; "Codex 대화 지움 $id" }
+            }
+        }
+    # Codex 가 신뢰 목록에 더한 실습 폴더 항목만 뺀다(그 밖의 변경은 건드리지 않는다).
+    if ($null -ne $codexBefore -and (Test-Path $codexConfig)) {
+        python (Join-Path $PSScriptRoot "untrust_codex.py") $codexConfig "race-worktrees"
+    }
+}
+
+$results | Export-Csv (Join-Path $OutDir "results.csv") -NoTypeInformation -Encoding utf8
+$skipped = @($results | Where-Object { $null -eq $_.Ok }).Count
+"--- {0}/{1} PASS · 확인 못 함 {2} · 결과와 캡처: {3}" -f @($results | Where-Object { $_.Ok -eq $true }).Count, ($results.Count - $skipped), $skipped, $OutDir
+if (@($results | Where-Object { $_.Ok -eq $false }).Count) { exit 1 }
