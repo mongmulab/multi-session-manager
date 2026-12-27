@@ -16,6 +16,17 @@ public sealed class ContestTests : TempDirTest
     }
 
     [Fact]
+    public void Leftovers_are_the_contestants_not_picked_and_not_yet_removed()
+    {
+        var c = Race("claude", "codex", "agy");
+        Assert.Empty(c.Leftovers);
+        c.PickedSessionId = "s-codex";
+        Assert.Equal(["claude", "agy"], c.Leftovers.Select(x => x.Kind));
+        c.For("s-claude")!.Removed = true;
+        Assert.Equal(["agy"], c.Leftovers.Select(x => x.Kind));
+    }
+
+    [Fact]
     public void Contestants_finish_on_waiting_after_work_and_Codex_on_its_turn_end_alone()
     {
         var c = Race("claude", "codex", "agy");

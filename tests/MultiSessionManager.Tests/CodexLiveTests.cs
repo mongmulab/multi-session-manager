@@ -113,9 +113,16 @@ public sealed class CodexLiveTests
         record.LastStartedAt = DateTimeOffset.Now;
         var scanner = new OscNotificationScanner();
         var seen = new List<string>();
+        var states = new List<string>();
         try
         {
-            using (var term = new LiveTerminal(launch.StartInfo, text => { lock (seen) seen.AddRange(scanner.Feed(text)); }))
+            using (var term = new LiveTerminal(launch.StartInfo, text =>
+            {
+                lock (seen)
+                    foreach (var n in scanner.FeedAll(text))
+                        if (n.Code == 9) seen.Add(n.Text);
+                        else states.Add(n.Text);
+            }))
             {
                 var screen = term.WaitFor(@"trust|Trust|context left|for shortcuts", TimeSpan.FromSeconds(60));
                 if (Regex.IsMatch(screen, "trust|Trust"))
@@ -134,7 +141,9 @@ public sealed class CodexLiveTests
                 Assert.True(WaitSeen(seen, m => CodexNotifications.Classify(m) == AgentActivity.NeedsInput, before), "승인 요청 알림이 와야 한다: " + string.Join(" | ", seen));
                 _out.WriteLine("승인 알림: " + string.Join(" | ", seen.Skip(before)));
                 term.Write("\u001b");
-                Thread.Sleep(1500);
+                Thread.Sleep(4000);
+                // Codex 0.180~ 의 OSC 7501 상태: 일 → 막힘(승인) → 그 뒤. 막힘이 풀린 뒤 무엇이 오는지 기록해 둔다.
+                lock (seen) _out.WriteLine("상태 순서: " + string.Join(" | ", states));
             }
         }
         finally

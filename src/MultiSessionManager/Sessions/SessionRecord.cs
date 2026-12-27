@@ -17,7 +17,7 @@ public sealed class SessionRecord
     /// <summary>이 세션의 맡기기 수준(off · manual · semi · auto). 비어 있으면 설정의 기본값을 따른다.</summary>
     public string? DelegateMode { get; set; }
 
-    /// <summary>다음에 띄울 때 한 번만 넘길 첫 지시(같은 과제 겨루기). 저장하지 않고, 띄우면 비운다.</summary>
+    /// <summary>다음에 띄울 때 한 번만 넘길 첫 지시(비교 실행). 저장하지 않고, 띄우면 비운다.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public string? InitialPrompt { get; set; }
 

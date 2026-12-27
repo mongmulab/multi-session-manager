@@ -136,7 +136,7 @@ public sealed class Delegator
     }
 
     /// <summary>리뷰를 시작한다. 이미 돌고 있으면 false.</summary>
-    /// <param name="reviewer">이번 한 번만 쓸 리뷰어(같은 과제 겨루기의 교차 리뷰). null 이면 설정의 리뷰어.</param>
+    /// <param name="reviewer">이번 한 번만 쓸 리뷰어(비교 실행의 교차 리뷰). null 이면 설정의 리뷰어.</param>
     public bool Start(Session session, Preparation prep, DelegateMode mode, string? extraInstructions = null, bool byAgent = false, IReviewRunner? reviewer = null)
     {
         var runner = reviewer ?? Runner;

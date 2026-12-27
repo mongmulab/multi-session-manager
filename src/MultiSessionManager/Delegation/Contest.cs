@@ -15,7 +15,7 @@ public enum ContestantState
     Gone,
 }
 
-/// <summary>겨루기에 나간 CLI 하나: 자기 작업 트리 · 브랜치 · 세션.</summary>
+/// <summary>비교 실행에 나간 CLI 하나: 자기 작업 트리 · 브랜치 · 세션.</summary>
 public sealed class Contestant
 {
     public required string Kind { get; init; }
@@ -26,11 +26,13 @@ public sealed class Contestant
     /// <summary>일을 시작한 것을 보았다(Claude · agy 는 시작 Hook 이 온다).</summary>
     public bool SawWork { get; set; }
     public DateTimeOffset? FinishedAt { get; set; }
+    /// <summary>정리로 작업 트리 · 브랜치를 지웠다.</summary>
+    public bool Removed { get; set; }
     public bool Finished => State is ContestantState.Done or ContestantState.Failed or ContestantState.Gone;
 }
 
 /// <summary>
-/// 같은 과제 겨루기: 같은 지시를 여러 CLI 에 각자의 작업 트리로 주고, 다 끝나면 서로 리뷰하게 하고 하나를 고른다.
+/// 비교 실행: 같은 지시를 여러 CLI 에 각자의 작업 트리로 주고, 다 끝나면 서로 리뷰하게 하고 하나를 고른다.
 /// 이 클래스는 상태만 따진다. 작업 트리 · 세션을 만들고 닫는 일은 창이 한다.
 /// </summary>
 public sealed class Contest
@@ -57,7 +59,11 @@ public sealed class Contest
     /// <summary>작업 트리 이름: <c>&lt;이름&gt;-&lt;cli&gt;</c>.</summary>
     public static string WorktreeName(string name, string kind) => name + "-" + kind;
 
-    public static string SuggestName(DateTime now) => "race-" + now.ToString("MMdd-HHmm");
+    public static string SuggestName(DateTime now) => "compare-" + now.ToString("MMdd-HHmm");
+
+    /// <summary>고른 뒤 정리할 참가자: 고르지 않았고 아직 지우지 않은 것. 고르기 전에는 없다.</summary>
+    public IReadOnlyList<Contestant> Leftovers =>
+        PickedSessionId is null ? [] : Contestants.Where(c => c.SessionId != PickedSessionId && !c.Removed).ToList();
 
     public Contestant? For(string sessionId) => Contestants.FirstOrDefault(c => c.SessionId == sessionId);
 

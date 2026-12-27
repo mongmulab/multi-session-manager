@@ -7,7 +7,7 @@ using MultiSessionManager.Sessions;
 
 namespace MultiSessionManager;
 
-/// <summary>같은 과제 겨루기: 작업 트리 · 세션 만들기, 끝 지켜보기, 교차 리뷰, 고르기.</summary>
+/// <summary>비교 실행: 작업 트리 · 세션 만들기, 끝 지켜보기, 교차 리뷰, 고르기.</summary>
 public partial class MainWindow
 {
     private Contest? _contest;
@@ -47,7 +47,7 @@ public partial class MainWindow
             var (created, error) = await Task.Run(() => Git.GitWorktree.Add(root, name));
             if (created is null)
             {
-                AppLog.Info($"겨루기 작업 트리 실패 {root} {name}: {error}");
+                AppLog.Info($"비교 실행 작업 트리 실패 {root} {name}: {error}");
                 SetStatus(Loc.F("worktree.failed", error ?? ""));
                 if (contest.Contestants.Count == 0) return;
                 break;
@@ -57,7 +57,7 @@ public partial class MainWindow
             contest.Contestants.Add(new Contestant { Kind = kind, SessionId = session.Id, Folder = created.Path, Branch = created.Branch });
         }
         _contest = contest;
-        AppLog.Info($"겨루기 시작 {contest.Id} {string.Join(",", contest.Contestants.Select(c => c.Kind))} {contest.Task.Length}자");
+        AppLog.Info($"비교 실행 시작 {contest.Id} {string.Join(",", contest.Contestants.Select(c => c.Kind))} {contest.Task.Length}자");
         // 참가자를 나란히 보이게 칸을 나누고, 화면에 없어도 바로 띄운다.
         SetLayoutMode(contest.Contestants.Count <= 2 ? 2 : 4);
         foreach (var c in contest.Contestants)
@@ -87,9 +87,46 @@ public partial class MainWindow
         board.ShowDiff += c => { if (Find(c.SessionId) is { } s) ShowDiffFor(s); };
         board.Pick += c => PickContestant(c);
         board.CrossReview += () => _ = CrossReviewAsync();
+        board.Cleanup += () => _ = CleanupContestAsync();
         board.Closed += (_, _) => { if (_board == board) _board = null; };
         _board = board;
         board.Show();
+    }
+
+    /// <summary>
+    /// 고르지 않은 참가자의 작업 트리 폴더와 브랜치를 지운다. 커밋하지 않은 변경도 버리므로 목록을 보여 주고 묻는다.
+    /// 그 세션이 아직 열려 있으면 먼저 닫는다. 고른 참가자는 건드리지 않는다.
+    /// </summary>
+    private async Task CleanupContestAsync()
+    {
+        if (_contest is not { } contest) return;
+        var leftovers = contest.Leftovers;
+        if (leftovers.Count == 0) return;
+        var list = string.Join("\n", leftovers.Select(c =>
+        {
+            var changed = Find(c.SessionId) is { ChangedFiles: > 0 } s ? " · " + Loc.F("list.changed", s.ChangedFiles) : "";
+            return $"{AgentRouter.DisplayName(c.Kind)}{changed}\n  {c.Folder}\n  {c.Branch}";
+        }));
+        if (!ConfirmDialog.Ask(this, Loc.T("contest.cleanupTitle"), Loc.F("contest.cleanupHeading", leftovers.Count),
+                Loc.F("contest.cleanupBody", list), Loc.T("contest.cleanupOk")))
+            return;
+        var failed = new List<string>();
+        foreach (var c in leftovers)
+        {
+            if (Find(c.SessionId) is { } open) RemoveSession(open);
+            var error = await Task.Run(() => Git.GitWorktree.Remove(contest.Root, c.Folder, c.Branch));
+            if (error is null) c.Removed = true;
+            else
+            {
+                AppLog.Info($"비교 실행 정리 실패 {contest.Id} {c.Folder}: {error}");
+                failed.Add($"{AgentRouter.DisplayName(c.Kind)}: {error}");
+            }
+        }
+        AppLog.Info($"비교 실행 정리 {contest.Id} 지움 {leftovers.Count - failed.Count} 실패 {failed.Count}");
+        SetStatus(failed.Count == 0 ? Loc.F("contest.cleanedStatus", leftovers.Count)
+            : Loc.F("contest.cleanupFailed", string.Join(" · ", failed)));
+        UpdateContestStatus();
+        _board?.Refresh();
     }
 
     private void OnContestStatus(object sender, RoutedEventArgs e) => ShowBoard();
@@ -111,7 +148,7 @@ public partial class MainWindow
         _board?.Refresh();
         UpdateContestStatus();
         if (!contest.AllFinished || contest.PickedSessionId is not null) return;
-        AppLog.Info($"겨루기 모두 끝남 {contest.Id} " + string.Join(",", contest.Contestants.Select(c => $"{c.Kind}:{c.State}")));
+        AppLog.Info($"비교 실행 모두 끝남 {contest.Id} " + string.Join(",", contest.Contestants.Select(c => $"{c.Kind}:{c.State}")));
         SetStatus(Loc.F("contest.allDone", contest.Name));
         if (!IsLooking) _tray?.Notify(Loc.T("contest.title"), Loc.F("contest.allDone", contest.Name), null);
     }
@@ -119,8 +156,11 @@ public partial class MainWindow
     private void UpdateContestStatus()
     {
         var c = _contest;
-        ContestStatus.Visibility = c is not null && c.PickedSessionId is null ? Visibility.Visible : Visibility.Collapsed;
-        if (c is not null) ContestStatus.Content = Loc.F("contest.status", c.FinishedCount, c.Contestants.Count);
+        // 고른 뒤에도 지우지 않은 작업 트리가 있으면 판을 다시 열 수 있게 남긴다.
+        ContestStatus.Visibility = c is not null && (c.PickedSessionId is null || c.Leftovers.Count > 0) ? Visibility.Visible : Visibility.Collapsed;
+        if (c is not null)
+            ContestStatus.Content = c.PickedSessionId is null ? Loc.F("contest.status", c.FinishedCount, c.Contestants.Count)
+                : Loc.F("contest.statusCleanup", c.Leftovers.Count);
     }
 
     private void ShowDiffFor(Session session)
@@ -184,7 +224,7 @@ public partial class MainWindow
             }
             if (_delegator.Start(session, prep, DelegateMode.Manual, Loc.T("contest.reviewNote"), reviewer: runner)) started++;
         }
-        AppLog.Info($"겨루기 교차 리뷰 {contest.Id} 시작 {started} 건너뜀 {skipped.Count}");
+        AppLog.Info($"비교 실행 교차 리뷰 {contest.Id} 시작 {started} 건너뜀 {skipped.Count}");
         SetStatus(Loc.F("contest.reviewStarted", started) + (skipped.Count > 0 ? " " + string.Join(" ", skipped) : ""));
         _board?.Refresh();
     }
@@ -208,7 +248,7 @@ public partial class MainWindow
         {
             // 다른 프로그램이 클립보드를 잡고 있으면 넣지 못한다. 명령은 창에 이미 보였다.
         }
-        AppLog.Info($"겨루기 고름 {contest.Id} {picked.Kind} 닫음 {others.Count}");
+        AppLog.Info($"비교 실행 고름 {contest.Id} {picked.Kind} 닫음 {others.Count}");
         SetStatus(Loc.F("contest.pickedStatus", AgentRouter.DisplayName(picked.Kind)));
         UpdateContestStatus();
         _board?.Refresh();

@@ -6,7 +6,7 @@ using MultiSessionManager.Sessions;
 
 namespace MultiSessionManager;
 
-/// <summary>같은 과제 겨루기 판: 참가자마다 상태 · 바뀐 파일 · 보기 · 변경 보기 · 고르기. 창을 닫아도 겨루기는 이어진다.</summary>
+/// <summary>비교 실행 판: 참가자마다 상태 · 바뀐 파일 · 보기 · 변경 보기 · 고르기. 창을 닫아도 비교 실행은 이어진다.</summary>
 public partial class ContestBoard : Window
 {
     private readonly Contest _contest;
@@ -16,6 +16,7 @@ public partial class ContestBoard : Window
     public event Action<Contestant>? ShowDiff;
     public event Action<Contestant>? Pick;
     public event Action? CrossReview;
+    public event Action? Cleanup;
 
     public ContestBoard(Contest contest, Func<string, Session?> find)
     {
@@ -44,13 +45,14 @@ public partial class ContestBoard : Window
             var state = Contest.StateText(c.State)
                 + (session is { ChangedFiles: > 0 } s ? " · " + Loc.F("list.changed", s.ChangedFiles) : "")
                 + (session?.DelegateText is { Length: > 0 } badge ? " · " + badge : "")
-                + (picked ? " · " + Loc.T("contest.picked") : "");
+                + (picked ? " · " + Loc.T("contest.picked") : "")
+                + (c.Removed ? " · " + Loc.T("contest.removed") : "");
             var detail = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             detail.Children.Add(new TextBlock { Text = state, TextWrapping = TextWrapping.Wrap });
             detail.Children.Add(new TextBlock { Text = c.Branch, Foreground = (System.Windows.Media.Brush)FindResource("SubtleTextBrush"), FontSize = 11 });
             var buttons = new StackPanel { Orientation = Orientation.Horizontal };
             buttons.Children.Add(RowButton(Loc.T("contest.open"), session is not null, () => GoTo?.Invoke(c)));
-            buttons.Children.Add(RowButton(Loc.T("contest.diff"), c.State != ContestantState.Gone, () => ShowDiff?.Invoke(c)));
+            buttons.Children.Add(RowButton(Loc.T("contest.diff"), c.State != ContestantState.Gone && !c.Removed, () => ShowDiff?.Invoke(c)));
             buttons.Children.Add(RowButton(Loc.T("contest.pick"), _contest.PickedSessionId is null && c.State == ContestantState.Done, () => Pick?.Invoke(c)));
             Grid.SetColumn(detail, 1);
             Grid.SetColumn(buttons, 2);
@@ -64,6 +66,8 @@ public partial class ContestBoard : Window
             : Loc.F("contest.summaryRunning", _contest.FinishedCount, _contest.Contestants.Count);
         ReviewButton.IsEnabled = _contest.PickedSessionId is null && _contest.AllFinished
             && _contest.Contestants.Count(c => c.State == ContestantState.Done) >= 2;
+        CleanupButton.Visibility = _contest.PickedSessionId is null ? Visibility.Collapsed : Visibility.Visible;
+        CleanupButton.IsEnabled = _contest.Leftovers.Count > 0;
     }
 
     private static Button RowButton(string text, bool enabled, Action click)
@@ -74,6 +78,8 @@ public partial class ContestBoard : Window
     }
 
     private void OnCrossReview(object sender, RoutedEventArgs e) => CrossReview?.Invoke();
+
+    private void OnCleanup(object sender, RoutedEventArgs e) => Cleanup?.Invoke();
 
     private void OnCloseBoard(object sender, RoutedEventArgs e) => Close();
 }

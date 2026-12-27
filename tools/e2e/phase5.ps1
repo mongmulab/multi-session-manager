@@ -12,7 +12,7 @@
 # 5단계 E2E: 세션 오케스트레이션(0.14) 세 가지를 실제 앱 화면으로 끝까지 돌린다.
 #  A. 세션끼리 일 넘기기: planner 칸의 Claude 가 list_sessions → ask_session(권한 확인 · 앱 확인 창) → worker 가 answer_request → get_answer
 #  B. 작업 사슬: 저장해 둔 2단계 사슬을 사슬 창에서 시작 → worker 391 → planner 400
-#  C. 같은 과제 겨루기: race 저장소에서 Claude · Codex 로 겨루기 → 둘 다 끝남 → 교차 리뷰(저장소 허락) → Claude 고르기
+#  C. 비교 실행: race 저장소에서 Claude · Codex 로 비교 실행 → 둘 다 끝남 → 교차 리뷰(저장소 허락) → Claude 고르기
 # Claude 는 시험용 설정(acceptEdits, Haiku). Codex 는 사용자 설정 그대로라, 끝나면 시험이 만든 Codex 대화 · 신뢰 항목을 지운다.
 $ErrorActionPreference = "Stop"
 Import-Module (Join-Path $PSScriptRoot "AppDriver.psm1") -Force
@@ -180,11 +180,17 @@ function WaitUntil([scriptblock]$Done, [int]$Seconds, [scriptblock]$Each = {}) {
     [bool](& $Done)
 }
 function Ready([string]$id) { (Text $id) -match '─{20,}' }
-# 상태줄 단추(사슬 · 겨루기)는 숨으면 UI Automation 에서 빠진다. 매번 새로 찾는다.
+# 상태줄 단추(사슬 · 비교 실행)는 숨으면 UI Automation 에서 빠진다. 매번 새로 찾는다.
 function BarButton([string]$id) { $b = ById (Get-MsmRoot $app) $id; if ($b -and -not $b.Current.IsOffscreen) { $b.Current.Name } else { "" } }
 function PaneOf([string]$pattern) {
-    $panes = (Ctl "panes").value
-    ($panes | Where-Object { $_[1] -match $pattern } | Select-Object -First 1)[0]
+    # 새 세션 칸은 조금 늦게 생긴다. 생길 때까지 기다린다(30초).
+    $deadline = (Get-Date).AddSeconds(30)
+    do {
+        $hit = (Ctl "panes").value | Where-Object { $_ -and $_[1] -match $pattern } | Select-Object -First 1
+        if ($null -ne $hit) { return $hit[0] }
+        Start-Sleep -Milliseconds 500
+    } while ((Get-Date) -lt $deadline)
+    throw "칸을 찾지 못함: $pattern"
 }
 
 $app = Start-MsmApp -Exe $Exe -State $state -Environment $testEnv
@@ -244,13 +250,13 @@ try {
         Save-MsmShot $app (Join-Path $OutDir "p5_b_chain.png")
     }
 
-    # ── C. 같은 과제 겨루기 ──
+    # ── C. 비교 실행 ──
     if (-not $SkipContest) {
         Select-MsmSession $app 2
         Start-Sleep -Milliseconds 500
-        AppMenu "같은 과제 겨루기…"
+        AppMenu "비교 실행…"
         $dlg = WindowWith "TaskBox"
-        if (-not $dlg) { throw "겨루기 창이 열리지 않았습니다" }
+        if (-not $dlg) { throw "비교 실행 창이 열리지 않았습니다" }
         (ById $dlg "TaskBox").GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue("Create a file named hello.txt containing the single line: hello. Change nothing else.")
         (ById $dlg "NameBox").GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($contestName)
         $boxes = @($dlg.FindAll($Tree::Descendants, (Cond $UIA::ControlTypeProperty ([System.Windows.Automation.ControlType]::CheckBox))))
@@ -259,18 +265,18 @@ try {
             $tp = $b.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
             if (($tp.Current.ToggleState -eq 'On') -ne $want) { $tp.Toggle() }
         }
-        Check "겨루기: 시작 창에서 Claude · Codex 고름" ($boxes.Count -ge 2) (($boxes | ForEach-Object { "$($_.Current.Name)=$($_.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState)" }) -join ", ")
+        Check "비교 실행: 시작 창에서 Claude · Codex 고름" ($boxes.Count -ge 2) (($boxes | ForEach-Object { "$($_.Current.Name)=$($_.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState)" }) -join ", ")
         Press (Buttons $dlg "시작")[0]
         $ok = WaitUntil { (Test-Path (Join-Path $raceTrees "$contestName-claude")) -and (Test-Path (Join-Path $raceTrees "$contestName-codex")) } 30
         $branches = (git -C $race branch --list "msm/*") -join ","
-        Check "겨루기: CLI 마다 작업 트리 · 브랜치" $ok $branches
+        Check "비교 실행: CLI 마다 작업 트리 · 브랜치" $ok $branches
         Start-Sleep -Seconds 3
         $codexId = PaneOf "$contestName · Codex"
         $claudeId = PaneOf "$contestName · Claude"
         $board = WindowWith "ReviewButton"
-        Check "겨루기: 판이 열림" ($null -ne $board) ""
+        Check "비교 실행: 판이 열림" ($null -ne $board) ""
         $answered = @{}; $script:codexPrompts = [System.Collections.Generic.List[string]]::new(); $script:claudePrompts = [System.Collections.Generic.List[string]]::new(); $script:claudeAsks = 0
-        $ok = WaitUntil { (BarButton "ContestStatus") -match '겨루기 2/2' } 420 {
+        $ok = WaitUntil { (BarButton "ContestStatus") -match '비교 2/2' } 420 {
             # Codex 는 사용자 설정이라 처음 여는 폴더에서 신뢰 · 훅 검토를 묻는다. 앞의 실측 시험과 같이 넘긴다.
             $tail = Text $codexId
             $tail = $tail.Substring([math]::Max(0, $tail.Length - 1500))
@@ -291,12 +297,12 @@ try {
             }
         }
         $c1 = Join-Path $raceTrees "$contestName-claude\hello.txt"; $c2 = Join-Path $raceTrees "$contestName-codex\hello.txt"
-        Check "겨루기: 둘 다 끝남(상태줄 겨루기 2/2)" $ok ("상태줄 '$(BarButton "ContestStatus")' · 판: " + (AllText $board))
-        Check "겨루기: 각 작업 트리에 hello.txt" ((Test-Path $c1) -and (Test-Path $c2)) "Claude $(Test-Path $c1) · Codex $(Test-Path $c2) · Codex 프롬프트 응답 $($answered.Count)번"
+        Check "비교 실행: 둘 다 끝남(상태줄 비교 2/2)" $ok ("상태줄 '$(BarButton "ContestStatus")' · 판: " + (AllText $board))
+        Check "비교 실행: 각 작업 트리에 hello.txt" ((Test-Path $c1) -and (Test-Path $c2)) "Claude $(Test-Path $c1) · Codex $(Test-Path $c2) · Codex 프롬프트 응답 $($answered.Count)번"
         Save-MsmShot $app (Join-Path $OutDir "p5_c1_done.png")
         Set-Content (Join-Path $OutDir "p5_c_codex.txt") (Text $codexId) -Encoding utf8
         Set-Content (Join-Path $OutDir "p5_c_claude.txt") (Text $claudeId) -Encoding utf8
-        Check "겨루기: 참가자 확인 질문 기록" $true ("Codex: " + ($script:codexPrompts -join " || ") + " · Claude($($script:claudeAsks)): " + ($script:claudePrompts -join " || "))
+        Check "비교 실행: 참가자 확인 질문 기록" $true ("Codex: " + ($script:codexPrompts -join " || ") + " · Claude($($script:claudeAsks)): " + ($script:claudePrompts -join " || "))
 
         # 교차 리뷰: 저장소 허락을 한 번 묻는다.
         Press (ById $board "ReviewButton")
@@ -341,6 +347,30 @@ try {
         else { Check "고르기: 합치는 명령이 클립보드에" ($clip -match "merge msm/$contestName-claude") "$clip" }
         Check "고르기: 작업 트리는 남아 있음" ((Test-Path $c1) -and (Test-Path $c2)) ""
         Save-MsmShot $app (Join-Path $OutDir "p5_c3_picked.png")
+
+        # 정리: 고르지 않은 Codex 의 작업 트리 · 브랜치만 지운다.
+        Check "정리: 고른 뒤 상태줄에 정리 표시" ((BarButton "ContestStatus") -match '비교 정리 1') "상태줄 '$(BarButton "ContestStatus")'"
+        $board = WindowWith "CleanupButton"
+        Press (ById $board "CleanupButton")
+        $okBtn = $null; $cleanText = ""
+        $cleanType = New-Object System.Windows.Automation.AndCondition @((Cond $UIA::ControlTypeProperty ([System.Windows.Automation.ControlType]::Window)), (Cond $UIA::NameProperty "비교 실행 정리"))
+        $deadline = (Get-Date).AddSeconds(10)
+        do {
+            foreach ($w in Windows) {
+                $d = if ($w.Current.Name -eq "비교 실행 정리") { $w } else { $w.FindFirst($Tree::Descendants, $cleanType) }
+                if ($d) { $b = Buttons $d "지우기"; if ($b.Count) { $okBtn = $b[0]; $cleanText = AllText $d; break } }
+            }
+            Start-Sleep -Milliseconds 300
+        } while (-not $okBtn -and (Get-Date) -lt $deadline)
+        Check "정리: 확인 창에 Codex 폴더 · 브랜치만" ($cleanText -match "$contestName-codex" -and $cleanText -match "msm/$contestName-codex" -and $cleanText -notmatch "$contestName-claude") $cleanText
+        if ($okBtn) { Press $okBtn }
+        # 폴더를 지운 뒤 브랜치를 지우고, 다 끝나야 상태줄을 고친다. 상태줄이 바뀔 때까지 기다린다.
+        $ok = WaitUntil { -not (Test-Path (Join-Path $raceTrees "$contestName-codex")) -and -not (BarButton "ContestStatus") } 90
+        $branches = (git -C $race branch --list "msm/$contestName-*") -join ","
+        Check "정리: Codex 작업 트리 · 브랜치가 지워짐" ($ok -and $branches -notmatch 'codex') "남은 브랜치: $branches"
+        Check "정리: 고른 Claude 작업 트리 · 브랜치는 그대로" ((Test-Path $c1) -and $branches -match "msm/$contestName-claude") ""
+        Check "정리: 상태줄 비교 실행 표시가 사라짐" (-not (BarButton "ContestStatus")) "상태줄 '$(BarButton "ContestStatus")'"
+        Save-MsmShot $app (Join-Path $OutDir "p5_c4_cleaned.png")
     }
 }
 finally {

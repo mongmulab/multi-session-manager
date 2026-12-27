@@ -208,6 +208,7 @@ public sealed class Session : INotifyPropertyChanged
         Activity = AgentActivity.Unknown;
         var scanner = adapter.ReportsByTerminalNotifications(Record) ? new OscNotificationScanner() : null;
         _notifications = scanner;
+        var tracker = new CodexStateTracker();
         _typedSinceEnter = false;
         PseudoConsoleProcess? started = null;
         try
@@ -221,12 +222,12 @@ public sealed class Session : INotifyPropertyChanged
                     {
                         Output?.Invoke(this, text);
                         if (scanner is null) return;
-                        foreach (var message in scanner.Feed(text))
+                        foreach (var notice in scanner.FeedAll(text))
                         {
-                            var hint = CodexNotifications.Classify(message);
-                            // 턴 끝 · 승인 알림은 드물다(턴마다 한두 번). 상태가 안 바뀔 때 원인을 가리려고 남긴다.
-                            AppLog.Info($"터미널 알림 {Id} {hint} {message.Length}자");
-                            ActivityHint?.Invoke(this, hint);
+                            var hint = tracker.Next(notice);
+                            // 알림은 드물다(턴마다 몇 번). 상태가 안 바뀔 때 원인을 가리려고 남긴다. 7501 은 상태 글이라 그대로 둔다.
+                            AppLog.Info(notice.Code == 7501 ? $"터미널 상태 {Id} {(notice.Text.Length > 80 ? notice.Text[..80] : notice.Text)} → {hint}" : $"터미널 알림 {Id} {hint} {notice.Text.Length}자");
+                            if (hint is { } h) ActivityHint?.Invoke(this, h);
                         }
                     },
                     code => OnExited(started, code));
