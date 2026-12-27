@@ -1,4 +1,4 @@
-using MultiSessionManager.Agents;
+﻿using MultiSessionManager.Agents;
 using MultiSessionManager.Sessions;
 
 namespace MultiSessionManager.Tests;
@@ -92,8 +92,15 @@ public sealed class CodexStatusTests
     {
         var dir = Path.Combine(Path.GetTempPath(), "msm-codex-args-" + Guid.NewGuid().ToString("N"));
         var codex = new CodexAdapter(@"C:\tools\codex.exe", dir, () => new Dictionary<string, string>());
-        Assert.True(((IAgentAdapter)codex).ReportsByTerminalNotifications);
-        Assert.False(((IAgentAdapter)new ClaudeAdapter(@"C:\tools\claude.exe", dir, () => new Dictionary<string, string>())).ReportsByTerminalNotifications);
+        var claude = new ClaudeAdapter(@"C:\tools\claude.exe", dir, () => new Dictionary<string, string>());
+        var codexRecord = new SessionRecord { Agent = "codex", WorkingDirectory = dir };
+        var claudeRecord = new SessionRecord { Agent = "claude", WorkingDirectory = dir };
+        Assert.True(((IAgentAdapter)codex).ReportsByTerminalNotifications(codexRecord));
+        Assert.False(((IAgentAdapter)claude).ReportsByTerminalNotifications(claudeRecord));
+        // 앱은 라우터를 거쳐 묻는다. 라우터가 넘기지 않으면 Codex 알림을 읽지 않는다(0.14.1 까지의 버그).
+        IAgentAdapter router = new AgentRouter([claude, codex]);
+        Assert.True(router.ReportsByTerminalNotifications(codexRecord));
+        Assert.False(router.ReportsByTerminalNotifications(claudeRecord));
         var args = codex.Prepare(new SessionRecord { Agent = "codex", WorkingDirectory = dir, AgentSessionId = "" }, 80, 24).StartInfo.Arguments;
         Assert.Equal(CodexNotifications.Arguments, args.Take(CodexNotifications.Arguments.Count));
     }

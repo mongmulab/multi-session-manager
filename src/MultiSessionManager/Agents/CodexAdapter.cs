@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using MultiSessionManager.Sessions;
 
 namespace MultiSessionManager.Agents;
@@ -60,7 +60,7 @@ public sealed class CodexAdapter : IAgentAdapter
         return true;
     }
 
-    public bool ReportsByTerminalNotifications => true;
+    public bool ReportsByTerminalNotifications(SessionRecord session) => true;
 
     public bool CanListConversations => true;
 

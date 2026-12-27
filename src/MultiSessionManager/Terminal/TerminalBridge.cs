@@ -80,6 +80,17 @@ public sealed class TerminalBridge : IDisposable
         Send(new { t = "dispose", id = sessionId });
     }
 
+    /// <summary>시험 통로: 칸에서 친 것과 같은 길(xterm onData → Input)로 넣는다.</summary>
+    public void SimulateInput(string sessionId, string data) => Input?.Invoke(sessionId, data);
+
+    /// <summary>시험 통로: 페이지의 읽기 함수(window.__msm)를 불러 결과 JSON 을 받는다. UI 스레드에서 부른다.</summary>
+    public async Task<string> ReadPageAsync(string expression)
+    {
+        if (_web is null || !_ready) return "null";
+        Flush(force: true);
+        return await _web.ExecuteScriptAsync(expression);
+    }
+
     private void Flush(bool force = false)
     {
         if (!_ready && !force) return;

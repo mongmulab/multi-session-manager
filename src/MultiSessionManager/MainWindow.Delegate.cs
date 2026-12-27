@@ -224,6 +224,8 @@ public partial class MainWindow
         var auto = _delegator.AutoCount;
         DelegateStatus.Visibility = running + auto > 0 ? Visibility.Visible : Visibility.Collapsed;
         DelegateStatus.Content = Loc.F("delegate.status", running, auto);
+        // 겨루기 판도 참가자마다 리뷰 표시를 보인다. 리뷰가 끝날 때 다시 그리지 않으면 "리뷰 중" 이 남는다.
+        _board?.Refresh();
     }
 
     private void OnDelegateFinished(Session session, DelegationJob job)

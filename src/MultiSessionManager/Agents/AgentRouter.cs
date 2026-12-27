@@ -1,4 +1,4 @@
-using MultiSessionManager.Localization;
+﻿using MultiSessionManager.Localization;
 using MultiSessionManager.Sessions;
 
 namespace MultiSessionManager.Agents;
@@ -36,6 +36,9 @@ public sealed class AgentRouter : IAgentAdapter
     public bool FollowsReported(SessionRecord session) => For(session.Agent)?.FollowsReportedConversation ?? false;
 
     public bool Bind(SessionRecord session, IReadOnlySet<string> claimed) => For(session.Agent)?.Bind(session, claimed) ?? false;
+
+    // 넘기지 않으면 인터페이스 기본값(false)이 쓰여 Codex 의 턴 끝 · 승인 알림을 하나도 읽지 않는다(0.14.1 까지 그랬다).
+    public bool ReportsByTerminalNotifications(SessionRecord session) => For(session.Agent)?.ReportsByTerminalNotifications(session) ?? false;
 
     /// <summary>지난 대화를 골라 열 수 있는 CLI, 넣은 순서대로.</summary>
     public IReadOnlyList<string> ResumableKinds => _adapters.Where(a => a.CanListConversations).Select(a => a.Kind).ToList();
