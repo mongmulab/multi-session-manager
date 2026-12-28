@@ -66,6 +66,9 @@ public sealed class SessionRelay
     /// <summary>요청을 넣었다(상태줄 표시용).</summary>
     public event Action<Session, Session, RelayRequest>? Sent;
 
+    /// <summary>요청이 끝났다(답 · 답 없이 턴 끝 · 받는 세션 닫힘). 작업판이 듣는다.</summary>
+    public event Action<RelayRequest>? Settled;
+
     /// <param name="canReceive">이 세션에 지금 글을 넣어도 되는지(입력 대기 · 쓰던 글 없음 · 자동 반복 아님).</param>
     /// <param name="deliver">글을 입력칸에 넣고 보낸다. 넣었으면 true.</param>
     /// <param name="isRunning">프로세스가 떠 있는지. 기본은 <see cref="SessionStatus.Running"/>(시험에서 바꾼다).</param>
@@ -91,7 +94,7 @@ public sealed class SessionRelay
             return tool switch
             {
                 ListTool => (List(from), false),
-                AskTool => await AskAsync(from, Text(arguments, "session", 200), Text(arguments, "message", MaxMessageChars + 1), confirm),
+                AskTool => Drop(await AskAsync(from, Text(arguments, "session", 200), Text(arguments, "message", MaxMessageChars + 1), confirm)),
                 AnswerTool => Answer(from, Text(arguments, "request_id", 100), Text(arguments, "answer", MaxAnswerChars + 1)),
                 GetTool => await GetAsync(from, Text(arguments, "request_id", 100), Wait(arguments)),
                 _ => ("Unknown tool: " + tool, true),
@@ -152,31 +155,38 @@ public sealed class SessionRelay
         return (list.Count, wait);
     }
 
-    private async Task<(string, bool)> AskAsync(Session from, string key, string message, Confirm confirm)
+    private static (string, bool) Drop((string Text, bool IsError, RelayRequest? Request) r) => (r.Text, r.IsError);
+
+    /// <summary>
+    /// 에이전트가 다른 세션에 요청을 넣는다(ask_session · 작업판 맡기기). 설정 · 확인 · 횟수 · 한도를 모두 거친다.
+    /// <paramref name="label"/> 은 받는 세션 머리에 붙이는 짧은 표(작업판 번호 등).
+    /// </summary>
+    public async Task<(string Text, bool IsError, RelayRequest? Request)> AskAsync(Session from, string key, string message, Confirm confirm, string? label = null)
     {
-        if (key.Length == 0) return (Loc.T("relay.noTarget"), true);
+        if (!Options.SessionTool) return (Loc.T("relay.off"), true, null);
+        if (key.Length == 0) return (Loc.T("relay.noTarget"), true, null);
         message = Clean(message);
-        if (message.Length == 0) return (Loc.T("relay.emptyMessage"), true);
-        if (message.Length > MaxMessageChars) return (Loc.F("relay.tooLong", MaxMessageChars), true);
-        if (Find(key) is not { } to) return (Loc.F("relay.unknownTarget", key), true);
-        if (to.Id == from.Id) return (Loc.T("relay.self"), true);
-        if (!_isRunning(to)) return (Loc.F("relay.notRunning", to.Title), true);
+        if (message.Length == 0) return (Loc.T("relay.emptyMessage"), true, null);
+        if (message.Length > MaxMessageChars) return (Loc.F("relay.tooLong", MaxMessageChars), true, null);
+        if (Find(key) is not { } to) return (Loc.F("relay.unknownTarget", key), true, null);
+        if (to.Id == from.Id) return (Loc.T("relay.self"), true, null);
+        if (!_isRunning(to)) return (Loc.F("relay.notRunning", to.Title), true, null);
         if (_requests.Values.FirstOrDefault(r => r.ToId == to.Id && !r.Settled) is { } open)
-            return (Loc.F("relay.targetHasRequest", to.Title, open.Id), true);
-        if (!_canReceive(to)) return (Loc.F("relay.targetBusy", to.Title), true);
-        if (LimitNote(to) is { } limit) return (Loc.F("relay.limited", to.Title, limit), true);
+            return (Loc.F("relay.targetHasRequest", to.Title, open.Id), true, null);
+        if (!_canReceive(to)) return (Loc.F("relay.targetBusy", to.Title), true, null);
+        if (LimitNote(to) is { } limit) return (Loc.F("relay.limited", to.Title, limit), true, null);
         var (_, wait) = Quota(from);
-        if (wait > TimeSpan.Zero) return (Loc.F("relay.quota", Options.SessionMaxPerHour, Math.Max(1, (int)Math.Ceiling(wait.TotalMinutes))), true);
-        if (Options.SessionToolConfirm && !await confirm(from, to, message)) return (Loc.T("relay.declined"), true);
+        if (wait > TimeSpan.Zero) return (Loc.F("relay.quota", Options.SessionMaxPerHour, Math.Max(1, (int)Math.Ceiling(wait.TotalMinutes))), true, null);
+        if (Options.SessionToolConfirm && !await confirm(from, to, message)) return (Loc.T("relay.declined"), true, null);
         // 묻는 사이 받는 쪽이 바빠졌을 수 있다.
-        if (!_canReceive(to)) return (Loc.F("relay.targetBusy", to.Title), true);
-        var request = await DeliverAsync(from.Id, to, message, id => Loc.F("relay.envelopeHead", OneLine(from.Title), from.AgentLabel, id));
-        if (request is null) return (Loc.F("relay.targetBusy", to.Title), true);
+        if (!_canReceive(to)) return (Loc.F("relay.targetBusy", to.Title), true, null);
+        var request = await DeliverAsync(from.Id, to, message, id => (label is null ? "" : label + " · ") + Loc.F("relay.envelopeHead", OneLine(from.Title), from.AgentLabel, id));
+        if (request is null) return (Loc.F("relay.targetBusy", to.Title), true, null);
         _sent.TryAdd(from.Id, []);
         _sent[from.Id].Add(Now());
         AppLog.Info($"세션 요청 {request.Id} {from.Id} → {to.Id} {message.Length}자");
         Sent?.Invoke(from, to, request);
-        return (Loc.F("relay.sent", to.Title, request.Id), false);
+        return (Loc.F("relay.sent", to.Title, request.Id), false, request);
     }
 
     /// <summary>
@@ -206,9 +216,11 @@ public sealed class SessionRelay
             Message = message,
             SentAt = Now(),
         };
-        if (!await _deliver(to, Envelope(head(request.Id), request))) return null;
+        // 넣기 전에 적어 둔다. 넣는 사이 받는 세션이 닫히면(Forget) 그 요청도 닫혀야 기다리는 쪽이 풀린다.
         _requests[request.Id] = request;
-        return request;
+        if (await _deliver(to, Envelope(head(request.Id), request))) return request;
+        _requests.Remove(request.Id);
+        return null;
     }
 
     // ── 앱이 보내기(작업 사슬) ──
@@ -263,6 +275,7 @@ public sealed class SessionRelay
         request.Answer = answer;
         AppLog.Info($"세션 답 {request.Id} {from.Id} {answer.Length}자");
         Wake(request.Id);
+        Settled?.Invoke(request);
         return (Loc.T("relay.answerTaken"), false);
     }
 
@@ -308,6 +321,7 @@ public sealed class SessionRelay
             r.Failed = failed;
             AppLog.Info($"세션 요청 턴 끝 {r.Id} 답 {(r.Answer is null ? "없음" : "있음")}");
             Wake(r.Id);
+            Settled?.Invoke(r);
         }
     }
 
@@ -318,6 +332,7 @@ public sealed class SessionRelay
         {
             r.Gone = true;
             Wake(r.Id);
+            Settled?.Invoke(r);
         }
         foreach (var id in _requests.Values.Where(r => r.FromId == session.Id).Select(r => r.Id).ToList())
         {

@@ -96,6 +96,13 @@ public partial class MainWindow
     {
         if (Find(sessionId) is not { } from) return Delegator.AgentAnswer(Loc.T("agent.noSession"), true);
         if (Delegator.ParseAgentRequest(body) is not var (tool, arguments)) return Delegator.AgentAnswer("Bad request", true);
+        if (TaskBoard.Handles(tool))
+        {
+            if (_taskBoard is null || !App.Settings.Delegate.SessionTool) return Delegator.AgentAnswer(Loc.T("relay.off"), true);
+            var (answer, failed) = await _taskBoard.HandleAsync(from, tool, arguments, ConfirmRelayAsync);
+            AppLog.Info($"작업판 요청 {from.Id} {tool} {(failed ? "거절" : "처리")} {answer.Length}자");
+            return Delegator.AgentAnswer(answer, failed);
+        }
         if (SessionRelay.Handles(tool))
         {
             if (_relay is null) return Delegator.AgentAnswer(Loc.T("relay.off"), true);
@@ -172,6 +179,51 @@ public partial class MainWindow
         var run = _chains?.Current;
         ChainStatus.Visibility = run?.Running == true ? Visibility.Visible : Visibility.Collapsed;
         if (run is { Running: true }) ChainStatus.Content = Loc.F("chain.status", run.Current + 1, run.Preset.Steps.Count);
+    }
+
+    // ── 작업판 · 나눠 맡기기 ──
+
+    private BoardWindow? _boardWindow;
+
+    private void OpenBoard()
+    {
+        if (_taskBoard is null || _manager is null) return;
+        if (_boardWindow is { IsLoaded: true })
+        {
+            _boardWindow.Activate();
+            return;
+        }
+        var manager = _manager;
+        _boardWindow = new BoardWindow(_taskBoard, () => manager.Sessions.ToList(), SplitAsync, () => App.Settings.Delegate.SessionTool) { Owner = this };
+        _boardWindow.Closed += (_, _) => _boardWindow = null;
+        _boardWindow.Show();
+    }
+
+    private void OnBoardStatus(object sender, RoutedEventArgs e) => OpenBoard();
+
+    private void UpdateBoardStatus()
+    {
+        var open = _taskBoard?.Open ?? 0;
+        BoardStatus.Visibility = open > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (open > 0) BoardStatus.Content = Loc.F("board.status", open);
+    }
+
+    /// <summary>
+    /// 나눠 맡기기: 고른 세션에 목표와 할 방법(작업판에 나눠 올리고 · 다른 세션에 맡기고 · 모아 정리)을 넣는다.
+    /// 세션이 새로 뜬 것이어야 작업판 도구가 붙어 있다(설정을 켠 뒤 띄운 세션).
+    /// </summary>
+    private async Task<string?> SplitAsync(Session planner, string goal)
+    {
+        if (!App.Settings.Delegate.SessionTool) return Loc.T("board.toolsOff");
+        if (!planner.IsRunning) return Loc.F("relay.notRunning", planner.Title);
+        if (!Delegator.CanReturn(planner) || _delegator?.IsAuto(planner) == true) return Loc.F("board.plannerBusy", planner.Title);
+        var others = (_manager?.Sessions ?? []).Count(s => s.Id != planner.Id && s.IsRunning);
+        if (others == 0) return Loc.T("board.noOthers");
+        var text = Loc.F("board.splitPrompt", SessionRelay.Clean(goal));
+        if (!await planner.PasteAndSubmitAsync(text, TimeSpan.FromMilliseconds(400))) return Loc.F("board.plannerBusy", planner.Title);
+        AppLog.Info($"나눠 맡기기 시작 {planner.Id} {goal.Length}자");
+        SetStatus(Loc.F("board.splitStarted", planner.Title));
+        return null;
     }
 
     private void OnDelegateResult(object? sender, RoutedEventArgs? e)

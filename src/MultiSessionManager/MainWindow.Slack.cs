@@ -203,6 +203,11 @@ public partial class MainWindow
             case SlackCommandKind.Show:
                 reply = SlackReplies.NotFound(command.Argument);
                 break;
+            case SlackCommandKind.Board:
+                var board = _taskBoard?.Describe() ?? Loc.T("board.empty");
+                reply = new SlackPost(board, new System.Text.Json.Nodes.JsonArray(
+                    SlackBlocks.Header(Loc.T("board.title")), SlackBlocks.Section("```\n" + SlackReplies.Escape(board.Length > 2800 ? board[..2800] + "…" : board) + "\n```")));
+                break;
             default:
                 reply = SlackReplies.Unknown();
                 break;

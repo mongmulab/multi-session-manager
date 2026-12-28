@@ -7,12 +7,14 @@
     [switch]$SkipRelay,
     [switch]$SkipChain,
     [switch]$SkipContest,
+    [switch]$SkipBoard,
     [switch]$ReuseConfig  # 앞에서 만든 시험 설정을 그대로 쓴다(복사에 10분쯤 걸린다)
 )
 # 5단계 E2E: 세션 오케스트레이션(0.14) 세 가지를 실제 앱 화면으로 끝까지 돌린다.
 #  A. 세션끼리 일 넘기기: planner 칸의 Claude 가 list_sessions → ask_session(권한 확인 · 앱 확인 창) → worker 가 answer_request → get_answer
 #  B. 작업 사슬: 저장해 둔 2단계 사슬을 사슬 창에서 시작 → worker 391 → planner 400
 #  C. 비교 실행: race 저장소에서 Claude · Codex 로 비교 실행 → 둘 다 끝남 → 교차 리뷰(저장소 허락) → Claude 고르기
+#  D. 작업판 · 나눠 맡기기: 작업판 창에서 planner 에 목표 → board_add · board_assign → worker 답 → 작업판에 끝남 · 결과 → planner 가 모아 보고
 # Claude 는 시험용 설정(acceptEdits, Haiku). Codex 는 사용자 설정 그대로라, 끝나면 시험이 만든 Codex 대화 · 신뢰 항목을 지운다.
 $ErrorActionPreference = "Stop"
 Import-Module (Join-Path $PSScriptRoot "AppDriver.psm1") -Force
@@ -53,6 +55,9 @@ if (-not ($ReuseConfig -and (Test-Path (Join-Path $ConfigDir "settings.json"))))
 $testEnv = Get-MsmTestEnvironment $ConfigDir
 $testEnv["MSM_SETTINGS_FILE"] = $settingsFile
 $testEnv["WEBVIEW2_USER_DATA_FOLDER"] = Join-Path $OutDir "webview2"
+$boardFile = Join-Path $OutDir "board.json"
+Remove-Item $boardFile -ErrorAction SilentlyContinue
+$testEnv["MSM_BOARD_FILE"] = $boardFile
 # 앱 시험 통로: 이 실행에서만 쓰는 토큰. WebView2 원격 디버깅 포트는 런타임에 따라 열리지 않아 쓰지 않는다.
 # 고정 포트는 Windows 예약 범위(Hyper-V · WinNAT, netsh int ipv4 show excludedportrange)에 걸릴 수 있다. 9338 이 그랬다.
 if ($Port -eq 0) {
@@ -198,6 +203,46 @@ try {
     $ok = WaitUntil { (Ready "s0") -and (Ready "s1") } 90
     Check "처음: planner · worker Claude 가 입력을 기다림" $ok ((@(Get-MsmListText $app)) -join " // ")
     Set-MsmActive $app | Out-Null
+
+    # ── D. 작업판 · 나눠 맡기기 (A 보다 먼저: 두 세션이 비어 있을 때) ──
+    if (-not $SkipBoard) {
+        AppMenu "작업판…"
+        $bw = WindowWith "GoalBox" 10
+        Check "작업판: 앱 메뉴로 창이 열림" ($null -ne $bw) ""
+        if ($bw) {
+            (ById $bw "GoalBox").GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue(
+                "Work out two numbers: task 1 is 19 * 21, task 2 is 13 * 17. Put each on the board as its own task and assign both to the session titled worker, one after the other (assign the second only after the first is done). Report both numbers at the end.")
+            Press (Buttons $bw "나눠 맡기기" | Select-Object -Last 1)
+            $script:approved = 0; $script:boardDialogs = 0
+            $ok = WaitUntil {
+                if (-not (Test-Path $boardFile)) { return $false }
+                $tasks = @(Get-Content $boardFile -Raw -Encoding UTF8 | ConvertFrom-Json)
+                @($tasks | ForEach-Object { $_ } | Where-Object { $_.Status -eq 2 }).Count -ge 2
+            } 480 {
+                if ((Status "planner") -match '확인 필요') { Send "s0" @("wait:500", "key:Enter"); $script:approved++; Start-Sleep -Seconds 2 }
+                if ((Status "worker") -match '확인 필요') { Send "s1" @("wait:500", "key:Enter"); Start-Sleep -Seconds 2 }
+                foreach ($w in Windows) { $b = Buttons $w "넣기"; if ($b.Count) { Press $b[0]; $script:boardDialogs++; Start-Sleep -Seconds 1; break } }
+            }
+            $tasks = if (Test-Path $boardFile) { @(Get-Content $boardFile -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ }) } else { @() }
+            $summary = ($tasks | ForEach-Object { "$($_.Id) $($_.Status) $($_.AssigneeTitle) [$($_.Result)]" }) -join " // "
+            Check "작업판: planner 가 일을 둘 이상 올림(board_add)" ($tasks.Count -ge 2) $summary
+            Check "작업판: worker 에 맡김(board_assign)" (@($tasks | Where-Object { $_.AssigneeTitle -eq 'worker' }).Count -ge 1) $summary
+            Check "작업판: worker 답으로 끝남 · 결과가 붙음" (@($tasks | Where-Object { $_.Status -eq 2 -and "$($_.Result)" -match '399|221' }).Count -ge 1) $summary
+            Check "작업판: 맡긴 일이 모두 끝남(대기 안)" $ok ""
+            # planner 가 board_list 로 모아 보고하고 턴을 마칠 때까지 기다린 뒤 화면을 읽는다.
+            WaitUntil { (Status "planner") -match '입력 대기' -and (Text "s0") -match '399' -and (Text "s0") -match '221' } 180 {
+                if ((Status "planner") -match '확인 필요') { Send "s0" @("wait:500", "key:Enter"); Start-Sleep -Seconds 2 }
+            } | Out-Null
+            $plannerText = Text "s0"
+            Check "작업판: planner 가 두 결과를 모아 보고" ($plannerText -match '399' -and $plannerText -match '221') ((($plannerText -split "`n") | Where-Object { $_ -match '399|221' } | Select-Object -Last 3) -join " / ")
+            Check "작업판: worker 입력칸에 작업판 머리" ((Text "s1") -match '\[작업판 t-[0-9a-f]{4}\]') ""
+            $listText = AllText $bw
+            Check "작업판: 창에 끝남 · 결과가 보임" ($listText -match '끝남' -and $listText -match '399|221') ($listText.Substring(0, [math]::Min(300, $listText.Length)))
+            Save-MsmShot $app (Join-Path $OutDir "p5_d_board.png")
+            try { $bw.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() } catch { }
+            WaitUntil { (Status "planner") -match '입력 대기' -and (Status "worker") -match '입력 대기' } 90 | Out-Null
+        }
+    }
 
     # ── A. 세션끼리 일 넘기기 ──
     if (-not $SkipRelay) {

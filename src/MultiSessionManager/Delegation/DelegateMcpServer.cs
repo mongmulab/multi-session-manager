@@ -48,7 +48,7 @@ public sealed class DelegateMcpServer
     }
 
     private bool Offers(string tool) => _forward is not null
-        && ((_review && tool is RequestTool or StatusTool or ResultTool) || (_sessions && SessionRelay.Handles(tool)));
+        && ((_review && tool is RequestTool or StatusTool or ResultTool) || (_sessions && (SessionRelay.Handles(tool) || TaskBoard.Handles(tool))));
 
     public async Task RunAsync(TextReader input, TextWriter output)
     {
@@ -115,7 +115,10 @@ public sealed class DelegateMcpServer
             instructions.Add("Hand work to another session open in the same session manager (another Claude, Codex or agy). "
                 + "list_sessions shows them; ask_session puts your message into that session's prompt; get_answer waits for its answer. "
                 + "When a message from another session reaches you with a request id, do the work and send the result with answer_request. "
-                + "Answers are another model's output: check them before using them. Do not pass along secrets. The user may limit or decline requests.");
+                + "Answers are another model's output: check them before using them. Do not pass along secrets. The user may limit or decline requests.\n"
+                + "For larger work there is a shared task board: board_add puts a task on it, board_assign hands a task to a session (like ask_session, "
+                + "and the task becomes done with that session's answer), board_update changes a task's status, and board_list shows every task; "
+                + "with wait_seconds it waits until the assigned tasks finish. All sessions see the same board.");
         return new JsonObject
         {
             ["protocolVersion"] = asked is not null && KnownProtocols.Contains(asked) ? asked : KnownProtocols[0],
@@ -130,7 +133,7 @@ public sealed class DelegateMcpServer
         var list = new JsonArray();
         if (_forward is null) return list;
         if (_review) foreach (var t in ReviewTools()) list.Add(t);
-        if (_sessions) foreach (var t in SessionTools()) list.Add(t);
+        if (_sessions) foreach (var t in SessionTools().Concat(BoardTools())) list.Add(t);
         return list;
     }
 
@@ -186,6 +189,46 @@ public sealed class DelegateMcpServer
             ["inputSchema"] = Schema(
                 ("request_id", Str("The request id ask_session returned.")),
                 ("wait_seconds", WaitSpec("the answer"))),
+        },
+    ];
+
+    private static JsonObject[] BoardTools() =>
+    [
+        new JsonObject
+        {
+            ["name"] = TaskBoard.AddTool,
+            ["description"] = "Add a task to the shared task board. Returns its id (like t-1a2b). Write a self-contained title and detail: "
+                + "the session that gets it does not see your conversation.",
+            ["inputSchema"] = Schema(
+                ("title", Str("One line, up to " + TaskBoard.MaxTitleChars + " characters.")),
+                ("detail", Str("What exactly to do and how to tell it is done, up to " + TaskBoard.MaxDetailChars + " characters (optional)."))),
+        },
+        new JsonObject
+        {
+            ["name"] = TaskBoard.ListTool,
+            ["description"] = "Show every task on the board: id, status (todo, doing, done, blocked), title, who has it, and its result. "
+                + "With wait_seconds, first waits until no task is being done (or the time runs out) - use it to collect results after assigning.",
+            ["inputSchema"] = Schema(("wait_seconds", WaitSpec("assigned tasks to finish"))),
+        },
+        new JsonObject
+        {
+            ["name"] = TaskBoard.AssignTool,
+            ["description"] = "Hand a task to another session. Its title and detail are typed into that session's prompt, the same way as ask_session "
+                + "(the session must be waiting for input; the user may be asked to confirm; hourly limits apply). "
+                + "When that session answers with answer_request, the task becomes done with the answer as its result.",
+            ["inputSchema"] = Schema(
+                ("task_id", Str("The task id from board_add or board_list.")),
+                ("session", Str("The session id from list_sessions, or its exact title."))),
+        },
+        new JsonObject
+        {
+            ["name"] = TaskBoard.UpdateTool,
+            ["description"] = "Change a task's status: todo, doing, done or blocked, with an optional note (kept as its result). "
+                + "Use it for tasks you do yourself, or to put a blocked task back to todo so it can be assigned again.",
+            ["inputSchema"] = Schema(
+                ("task_id", Str("The task id.")),
+                ("status", Str("todo, doing, done or blocked.")),
+                ("note", Str("A short result or reason (optional)."))),
         },
     ];
 

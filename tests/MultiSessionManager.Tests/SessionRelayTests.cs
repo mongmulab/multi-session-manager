@@ -233,8 +233,8 @@ public sealed class SessionRelayTests
     {
         Task<(string, bool)> Forward(string tool, JsonObject args) => Task.FromResult((tool, false));
         Assert.Equal(["request_review", "review_status", "review_result"], await ToolNames(new DelegateMcpServer(Forward)));
-        Assert.Equal(SessionRelay.Tools, await ToolNames(new DelegateMcpServer(Forward, "sessions")));
-        Assert.Equal(7, (await ToolNames(new DelegateMcpServer(Forward, "review,sessions"))).Count());
+        Assert.Equal(SessionRelay.Tools.Concat(TaskBoard.Tools), await ToolNames(new DelegateMcpServer(Forward, "sessions")));
+        Assert.Equal(11, (await ToolNames(new DelegateMcpServer(Forward, "review,sessions"))).Count());
 
         var reviewOnly = new DelegateMcpServer(Forward, "review");
         var reply = await reviewOnly.HandleAsync(new JsonObject
