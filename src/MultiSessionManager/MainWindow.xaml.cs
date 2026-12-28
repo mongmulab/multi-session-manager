@@ -60,6 +60,7 @@ public partial class MainWindow : Window
     private readonly Delegation.Delegator? _delegator;
     private readonly Delegation.SessionRelay? _relay;
     private readonly Delegation.ChainRunner? _chains;
+    private readonly Delegation.TaskBoard? _taskBoard;
     private readonly Pty.ProcessJob? _delegateJob;
 
     public MainWindow()
@@ -147,6 +148,9 @@ public partial class MainWindow : Window
             _relay.Sent += (from, to, _) => SetStatus(Loc.F("relay.statusSent", from.Title, to.Title));
             _relay.LimitNote = UsageLimitNote;
             _chains = new Delegation.ChainRunner(_relay, Find) { LimitNote = UsageLimitNote };
+            _taskBoard = new Delegation.TaskBoard(_relay, Delegation.TaskBoard.DefaultFile());
+            _taskBoard.Changed += () => Dispatcher.BeginInvoke(UpdateBoardStatus);
+            Dispatcher.BeginInvoke(UpdateBoardStatus);
             _chains.StepStarted += OnChainStep;
             _chains.Finished += OnChainFinished;
             WireBridge();
@@ -675,6 +679,7 @@ public partial class MainWindow : Window
         if (Selected is { } forPreset)
             items.Add(new PaletteItem("\uE734", Loc.T("preset.save"), forPreset.Title, "", "preset save", () => OnSavePreset(this, new RoutedEventArgs())));
         items.Add(new PaletteItem("\uE8AB", Loc.T("chain.menu").TrimEnd('…'), "", "", "chain pipeline workflow orchestrate", OpenChains));
+        items.Add(new PaletteItem("\uE9D5", Loc.T("board.menu").TrimEnd('…'), "", "", "board task split plan 작업판 나눠", OpenBoard));
         items.Add(new PaletteItem("\uE7C1", Loc.T("contest.menu").TrimEnd('…'), Selected?.Title ?? "", "", "contest race compare worktree same task", () => OnContest(null, null)));
         if (_chains?.IsRunning == true)
             items.Add(new PaletteItem("\uE71A", Loc.T("chain.stopMenu"), _chains.Current!.Preset.Name, "", "chain stop", () => _chains.Stop()));
@@ -1412,6 +1417,7 @@ public partial class MainWindow : Window
         menu.Items.Add(MenuEntry(Loc.T("appmenu.environment"), "\uE9D9", true, (_, _) => ShowEnvironment(welcome: false)));
         menu.Items.Add(MenuEntry(Loc.T("appmenu.feedback"), "\uED15", true, (_, _) => OpenFeedback()));
         menu.Items.Add(MenuEntry(Loc.T("chain.menu"), "\uE8AB", true, (_, _) => OpenChains()));
+        menu.Items.Add(MenuEntry(Loc.T("board.menu"), "\uE9D5", true, (_, _) => OpenBoard()));
         menu.Items.Add(MenuEntry(Loc.T("contest.menu"), "\uE7C1", true, (_, _) => OnContest(null, null)));
         menu.Items.Add(MenuEntry(Loc.T("slack.menu"), "\uE8BD", true, (_, _) => OpenSlack()));
         menu.Items.Add(new Separator());

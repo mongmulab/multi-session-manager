@@ -5,7 +5,7 @@ using MultiSessionManager.Localization;
 
 namespace MultiSessionManager.Messaging;
 
-public enum SlackCommandKind { Help, List, Show, Send, Approve, Deny, Pick, Stop, Unknown }
+public enum SlackCommandKind { Help, List, Show, Send, Approve, Deny, Pick, Stop, Board, Unknown }
 
 /// <summary>Argument 는 세션(번호 · 이름), Text 는 보내기의 글 · 선택의 번호.</summary>
 public sealed record SlackCommand(SlackCommandKind Kind, string Argument, string Text = "")
@@ -29,6 +29,8 @@ public sealed record SlackCommand(SlackCommandKind Kind, string Argument, string
                 return new(SlackCommandKind.Help, "");
             case "목록" or "list" or "ls" or "상태" or "status":
                 return new(SlackCommandKind.List, "");
+            case "작업판" or "board" or "tasks":
+                return new(SlackCommandKind.Board, "");
             case "보기" or "show" or "view" or "화면":
                 return new(SlackCommandKind.Show, rest);
             case "보내기" or "입력" or "send":

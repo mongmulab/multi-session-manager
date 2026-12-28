@@ -249,6 +249,10 @@
                         FontFamily="{StaticResource UiFont}" FontSize="11" Foreground="#C297F0" Click="OnContestStatus" Visibility="Collapsed"
                         ToolTip="{l:T contest.statusTip}" />
                 <!-- 작업 사슬이 돌면 보인다. 누르면 멈춘다. -->
+                <!-- 작업판에 열린 일(할 일 · 진행 중)이 있으면 보인다. 누르면 작업판 창. -->
+                <Button x:Name="BoardStatus" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Height="20" Width="Auto" Padding="6,0" Margin="10,0,0,0"
+                        FontFamily="{StaticResource UiFont}" FontSize="11" Foreground="#C297F0" Click="OnBoardStatus" Visibility="Collapsed"
+                        ToolTip="{l:T board.statusTip}" />
                 <Button x:Name="ChainStatus" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Height="20" Width="Auto" Padding="6,0" Margin="10,0,0,0"
                         FontFamily="{StaticResource UiFont}" FontSize="11" Foreground="#C297F0" Click="OnChainStop" Visibility="Collapsed"
                         ToolTip="{l:T chain.statusTip}" />
