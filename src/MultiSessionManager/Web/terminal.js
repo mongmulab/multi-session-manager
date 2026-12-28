@@ -376,6 +376,17 @@
       for (let y = 0; y < buf.length; y++) lines.push(buf.getLine(y)?.translateToString(true) ?? '');
       return lines.join('\n');
     },
+    // 세션 하나의 마지막 n 줄(뒤쪽 빈 줄 뺌). Slack 알림 · 보기에 쓴다.
+    tail: (id, n) => {
+      const entry = terms.get(id);
+      if (!entry) return null;
+      const buf = entry.term.buffer.active;
+      let end = buf.length;
+      while (end > 0 && !(buf.getLine(end - 1)?.translateToString(true) ?? '').trim()) end--;
+      const lines = [];
+      for (let y = Math.max(0, end - n); y < end; y++) lines.push(buf.getLine(y)?.translateToString(true) ?? '');
+      return lines.join('\n');
+    },
   };
 
   post({ t: 'ready', ms: Math.round(performance.now()) });

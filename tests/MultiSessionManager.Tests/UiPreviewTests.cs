@@ -110,6 +110,14 @@ public sealed class UiPreviewTests
     });
 
     [UiPreviewFact]
+    public void Slack_window() => OnSta(() =>
+    {
+        var options = new Messaging.SlackOptions { Enabled = true, UserId = "U01ABCDEF" };
+        var api = new Messaging.SlackApi(new System.Net.Http.HttpClient());
+        Save((FrameworkElement)new SlackDialog(options, api, null).Content, 560, 980, "slack.png");
+    });
+
+    [UiPreviewFact]
     public void Contest_windows() => OnSta(() =>
     {
         Save((FrameworkElement)new ContestDialog(@"D:\work\api", ["claude", "codex", "agy"], "race-1226-1300").Content, 560, 520, "contest.png");

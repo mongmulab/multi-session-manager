@@ -238,6 +238,7 @@ public partial class MainWindow : Window
 
         _bridge.Connect(Web.CoreWebView2, Path.Combine(AppContext.BaseDirectory, "Web"), Loc.Language);
         OpenTestControl();
+        ApplySlackSetting();
 
         // 첫 실행 안내는 터미널 페이지를 띄워 둔 뒤에 연다. 뒤에서 세션이 먼저 준비된다.
         if (!App.Settings.WelcomeShown && !SkipWelcome)
@@ -422,6 +423,7 @@ public partial class MainWindow : Window
         if (Find(id) is not { } session) return;
         var before = session.Activity;
         session.ReportActivity(activity);
+        if (before != session.Activity) AppLog.Info($"상태 {session.Id} {before} → {session.Activity} (Hook)");
         ContestActivity(session);
         var detail = _details.Remove(id, out var d) && activity == AgentActivity.NeedsInput ? d : null;
         // 창을 안 보고 있으면(트레이에 숨었거나 다른 앱에서 일하는 중) Windows 알림을 띄운다. 같은 상태가 거듭 오면 한 번만.
@@ -430,6 +432,7 @@ public partial class MainWindow : Window
             AppLog.Info($"Windows 알림 {session.Id} {notice}");
             _tray.Notify(session.Title, TrayNotice.Body(notice, detail), session.Id);
         }
+        SlackOnActivity(session, before, detail);
         // 턴이 끝났다: 작업 중이던 세션에 Stop(Claude) · 턴 끝 알림(Codex) · 오류가 왔다.
         // Esc · Ctrl+C 로 끊은 턴은 앱이 상태만 바꾸고 이 길로 오지 않는다. 그래서 맡기기의 "정상 종료" 신호로 쓴다.
         if (_delegator is not null && before == AgentActivity.Working && session.Activity is AgentActivity.Waiting or AgentActivity.Failed)
@@ -673,6 +676,7 @@ public partial class MainWindow : Window
         items.Add(new PaletteItem("\uE7C1", Loc.T("contest.menu").TrimEnd('…'), Selected?.Title ?? "", "", "contest race compare worktree same task", () => OnContest(null, null)));
         if (_chains?.IsRunning == true)
             items.Add(new PaletteItem("\uE71A", Loc.T("chain.stopMenu"), _chains.Current!.Preset.Name, "", "chain stop", () => _chains.Stop()));
+        items.Add(new PaletteItem("\uE8BD", Loc.T("slack.menu").TrimEnd('…'), "", "", "slack messenger notify remote phone", OpenSlack));
         items.Add(new PaletteItem("\uE7BE", Loc.T("appmenu.learn"), "", "", "learn help tips shortcuts", OpenLearn));
         items.Add(new PaletteItem("\uE895", Loc.T("update.check"), AppVersion, "", "update version release", () => _ = CheckForUpdatesAsync(manual: true)));
         items.Add(new PaletteItem("\uE721", Loc.T("search.name"), "", "Ctrl+F", "search find filter", () => { SearchBox.Focus(); SearchBox.SelectAll(); }));
@@ -1175,6 +1179,7 @@ public partial class MainWindow : Window
         // 세션 정리(Claude 의 종료 훅까지)는 몇 초 걸릴 수 있다. 창은 먼저 내려 바로 닫힌 것처럼 보이게 한다.
         Hide();
         _testControl?.Dispose();
+        StopSlack();
         _bridge.Dispose();
         _manager.Dispose();
         _hooks?.Dispose();
@@ -1406,6 +1411,7 @@ public partial class MainWindow : Window
         menu.Items.Add(MenuEntry(Loc.T("appmenu.feedback"), "\uED15", true, (_, _) => OpenFeedback()));
         menu.Items.Add(MenuEntry(Loc.T("chain.menu"), "\uE8AB", true, (_, _) => OpenChains()));
         menu.Items.Add(MenuEntry(Loc.T("contest.menu"), "\uE7C1", true, (_, _) => OnContest(null, null)));
+        menu.Items.Add(MenuEntry(Loc.T("slack.menu"), "\uE8BD", true, (_, _) => OpenSlack()));
         menu.Items.Add(new Separator());
         menu.Items.Add(MenuEntry(Loc.T("appmenu.guide"), "\uE897", true,
             (_, _) => Process.Start(new ProcessStartInfo(FeedbackReport.RepoUrl + "#readme") { UseShellExecute = true })));

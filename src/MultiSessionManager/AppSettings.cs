@@ -63,6 +63,9 @@ public sealed class AppSettings
     /// <summary>켤 때 새 버전이 있는지 GitHub 에 묻는다. 기본은 끔(묻는 것도 바깥으로 나가는 요청이라 사용자가 켠다).</summary>
     public bool CheckForUpdates { get; set; }
 
+    /// <summary>Slack 으로 알림 · 조회. 토큰은 Windows 자격 증명 관리자에 따로 둔다.</summary>
+    public Messaging.SlackOptions Slack { get; set; } = new();
+
     /// <summary>자주 여는 세션(이름 · 폴더 · CLI).</summary>
     public List<Sessions.SessionPreset> Presets { get; set; } = [];
 
@@ -108,6 +111,8 @@ public sealed class AppSettings
             settings.Delegate ??= new Delegation.DelegateOptions();
             settings.Delegate.Normalize();
             settings.Chains ??= [];
+            settings.Slack ??= new Messaging.SlackOptions();
+            settings.Slack.Normalize();
             settings.Chains.RemoveAll(c => c is null);
             foreach (var c in settings.Chains) c.Normalize();
             return settings;
