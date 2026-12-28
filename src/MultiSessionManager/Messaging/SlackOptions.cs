@@ -28,6 +28,9 @@ public sealed partial class SlackOptions
     /// </summary>
     public bool AllowInput { get; set; }
 
+    /// <summary>확인 알림 · 되물음에 버튼을 붙인다. Slack 앱에 Interactivity 가 켜져 있어야 눌린다(0.17 매니페스트부터).</summary>
+    public bool Buttons { get; set; } = true;
+
     /// <summary>입력 명령은 10분에 이만큼까지(실수 · 반복 전송 막기).</summary>
     public const int MaxInputsPer10Minutes = 30;
 
@@ -70,7 +73,7 @@ public sealed partial class SlackOptions
           "oauth_config": { "scopes": { "bot": ["chat:write", "im:history", "im:write"] } },
           "settings": {
             "event_subscriptions": { "bot_events": ["message.im"] },
-            "interactivity": { "is_enabled": false },
+            "interactivity": { "is_enabled": true },
             "org_deploy_enabled": false,
             "socket_mode_enabled": true,
             "token_rotation_enabled": false

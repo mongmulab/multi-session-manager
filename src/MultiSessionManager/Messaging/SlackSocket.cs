@@ -8,7 +8,11 @@ namespace MultiSessionManager.Messaging;
 
 /// <summary>사용자가 봇에게 보낸 메시지 하나.</summary>
 /// <summary>Ts 는 Slack 메시지 시각(유닉스 초, "1700000000.000100").</summary>
-public sealed record SlackMessage(string User, string Channel, string ChannelType, string Text, string? EventId, string? Ts = null);
+public sealed record SlackMessage(string User, string Channel, string ChannelType, string Text, string? EventId, string? Ts = null,
+    SlackButton? Button = null);
+
+/// <summary>눌린 버튼. 원래 메시지(MessageTs · Blocks)를 고쳐 버튼을 거두는 데 쓴다.</summary>
+public sealed record SlackButton(string Label, string MessageTs, JsonArray? Blocks);
 
 /// <summary>Socket Mode 로 받은 봉투 하나. 받았다는 답(ack)은 envelope_id 로 한다.</summary>
 public sealed record SlackEnvelope(string Type, string? EnvelopeId, SlackMessage? Message, string? Reason)
@@ -29,7 +33,30 @@ public sealed record SlackEnvelope(string Type, string? EnvelopeId, SlackMessage
             && Str(ev, "type") == "message" && Str(ev, "subtype") is null && ev["bot_id"] is null
             && Str(ev, "user") is { } user && Str(ev, "channel") is { } channel)
             message = new SlackMessage(user, channel, Str(ev, "channel_type") ?? "", Str(ev, "text") ?? "", Str(payload, "event_id"), Str(ev, "ts"));
+        else if (type == "interactive" && root["payload"] is JsonObject p && Str(p, "type") == "block_actions")
+            message = Button(p);
         return new SlackEnvelope(type, envelope, message, Str(root, "reason"));
+    }
+
+    /// <summary>
+    /// 버튼 누름을 메시지처럼 바꾼다. 글은 버튼 값(명령), 시각은 누른 때. 1:1 대화(D…)에서 누른 것만 "im" 이라
+    /// 메시지와 같은 규칙(정해 둔 사람 · 1:1 · 방금)으로 거른다.
+    /// </summary>
+    private static SlackMessage? Button(JsonObject p)
+    {
+        if (p["actions"] is not JsonArray { Count: > 0 } actions || actions[0] is not JsonObject action) return null;
+        if (p["user"] is not JsonObject u || Str(u, "id") is not { } user) return null;
+        var channel = (p["channel"] as JsonObject is { } ch ? Str(ch, "id") : null)
+            ?? (p["container"] as JsonObject is { } c ? Str(c, "channel_id") : null);
+        if (channel is null || Str(action, "value") is not { } value) return null;
+        var actionTs = Str(action, "action_ts");
+        var messageTs = (p["container"] as JsonObject is { } con ? Str(con, "message_ts") : null)
+            ?? (p["message"] as JsonObject is { } m ? Str(m, "ts") : null) ?? "";
+        var label = action["text"] is JsonObject t ? Str(t, "text") ?? "" : "";
+        var blocks = (p["message"] as JsonObject)?["blocks"] as JsonArray;
+        return new SlackMessage(user, channel, channel.StartsWith('D') ? "im" : "button", value,
+            "act:" + Str(action, "action_id") + ":" + actionTs, actionTs,
+            new SlackButton(label, messageTs, blocks?.DeepClone() as JsonArray));
     }
 
     private static string? Str(JsonObject o, string name) =>
