@@ -110,6 +110,7 @@ public partial class SettingsDialog : Window
         OnAgentToolChanged(this, new RoutedEventArgs());
         SessionToolBox.IsChecked = o.SessionTool;
         SessionConfirmBox.IsChecked = o.SessionToolConfirm;
+        BoardWorktreesBox.IsChecked = o.BoardWorktrees;
         foreach (var n in SessionPerHourChoices) SessionPerHourBox.Items.Add(n.ToString());
         SessionPerHourBox.SelectedIndex = Array.IndexOf(SessionPerHourChoices, SessionPerHourChoices.LastOrDefault(n => n <= o.SessionMaxPerHour, 1));
         OnSessionToolChanged(this, new RoutedEventArgs());
@@ -244,6 +245,7 @@ public partial class SettingsDialog : Window
         options.AgentMaxPerHour = AgentPerHourChoices[Math.Max(0, AgentPerHourBox.SelectedIndex)];
         options.SessionTool = SessionToolBox.IsChecked == true;
         options.SessionToolConfirm = SessionConfirmBox.IsChecked == true;
+        options.BoardWorktrees = BoardWorktreesBox.IsChecked == true;
         options.SessionMaxPerHour = SessionPerHourChoices[Math.Max(0, SessionPerHourBox.SelectedIndex)];
         options.Repos = _repos.ToList();
         options.Normalize();

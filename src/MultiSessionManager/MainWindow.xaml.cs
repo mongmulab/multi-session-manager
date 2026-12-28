@@ -150,6 +150,7 @@ public partial class MainWindow : Window
             _chains = new Delegation.ChainRunner(_relay, Find) { LimitNote = UsageLimitNote };
             _taskBoard = new Delegation.TaskBoard(_relay, Delegation.TaskBoard.DefaultFile());
             _taskBoard.Changed += () => Dispatcher.BeginInvoke(UpdateBoardStatus);
+            _taskBoard.Spawn = SpawnBoardWorktreeAsync;
             Dispatcher.BeginInvoke(UpdateBoardStatus);
             _chains.StepStarted += OnChainStep;
             _chains.Finished += OnChainFinished;
@@ -765,7 +766,7 @@ public partial class MainWindow : Window
         // "이 세션이 무엇을 바꿨나" 의 기준: CLI 가 일을 시작하기 전의 작업 트리.
         _ = CaptureBaselineAsync(session);
         _delegator?.Forget(session);
-        _relay?.Forget(session);
+        _relay?.Forget(session, starting: true);
         try
         {
             var resumed = await _manager!.StartAsync(session, cols, rows);

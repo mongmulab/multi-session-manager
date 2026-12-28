@@ -194,7 +194,12 @@ public partial class MainWindow
             return;
         }
         var manager = _manager;
-        _boardWindow = new BoardWindow(_taskBoard, () => manager.Sessions.ToList(), SplitAsync, () => App.Settings.Delegate.SessionTool) { Owner = this };
+        _boardWindow = new BoardWindow(_taskBoard, () => manager.Sessions.ToList(), SplitAsync, () => App.Settings.Delegate.SessionTool,
+            () => App.Settings.Delegate.SessionTool && App.Settings.Delegate.BoardWorktrees) { Owner = this };
+        _boardWindow.GoTo += BoardGoTo;
+        _boardWindow.Diff += BoardDiff;
+        _boardWindow.Merge += BoardCopyMerge;
+        _boardWindow.Clean += t => _ = BoardRemoveWorktreeAsync(t);
         _boardWindow.Closed += (_, _) => _boardWindow = null;
         _boardWindow.Show();
     }
@@ -212,14 +217,16 @@ public partial class MainWindow
     /// 나눠 맡기기: 고른 세션에 목표와 할 방법(작업판에 나눠 올리고 · 다른 세션에 맡기고 · 모아 정리)을 넣는다.
     /// 세션이 새로 뜬 것이어야 작업판 도구가 붙어 있다(설정을 켠 뒤 띄운 세션).
     /// </summary>
-    private async Task<string?> SplitAsync(Session planner, string goal)
+    private async Task<string?> SplitAsync(Session planner, string goal, bool worktrees)
     {
         if (!App.Settings.Delegate.SessionTool) return Loc.T("board.toolsOff");
         if (!planner.IsRunning) return Loc.F("relay.notRunning", planner.Title);
         if (!Delegator.CanReturn(planner) || _delegator?.IsAuto(planner) == true) return Loc.F("board.plannerBusy", planner.Title);
+        // 작업 트리를 쓰면 새 세션을 만들어 맡기므로 다른 세션이 없어도 된다.
         var others = (_manager?.Sessions ?? []).Count(s => s.Id != planner.Id && s.IsRunning);
-        if (others == 0) return Loc.T("board.noOthers");
+        if (others == 0 && !worktrees) return Loc.T("board.noOthers");
         var text = Loc.F("board.splitPrompt", SessionRelay.Clean(goal));
+        if (worktrees) text += "\n" + Loc.F("board.splitWorktreeLine", DelegateOptions.BoardMaxWorktrees, string.Join(" · ", _router.Kinds));
         if (!await planner.PasteAndSubmitAsync(text, TimeSpan.FromMilliseconds(400))) return Loc.F("board.plannerBusy", planner.Title);
         AppLog.Info($"나눠 맡기기 시작 {planner.Id} {goal.Length}자");
         SetStatus(Loc.F("board.splitStarted", planner.Title));

@@ -21,6 +21,8 @@ public sealed class RelayRequest
     public bool Failed { get; set; }
     /// <summary>받은 세션이 닫혔거나 다시 시작했다.</summary>
     public bool Gone { get; set; }
+    /// <summary>아직 뜨지 않은 새 세션의 첫 입력으로 준 요청(<see cref="SessionRelay.Reserve"/>). 그 세션이 처음 뜰 때 지우지 않는다.</summary>
+    public bool AwaitingStart { get; set; }
     public bool Settled => Answer is not null || TurnEnded || Gone;
 }
 
@@ -189,6 +191,43 @@ public sealed class SessionRelay
         return (Loc.F("relay.sent", to.Title, request.Id), false, request);
     }
 
+    /// <summary>새 세션에 줄 요청을 지금 만들 수 있는지(설정 · 시간당 횟수). 안 되면 그 까닭.</summary>
+    public string? CheckReserve(Session from)
+    {
+        if (!Options.SessionTool) return Loc.T("relay.off");
+        var (_, wait) = Quota(from);
+        return wait > TimeSpan.Zero ? Loc.F("relay.quota", Options.SessionMaxPerHour, Math.Max(1, (int)Math.Ceiling(wait.TotalMinutes))) : null;
+    }
+
+    /// <summary>
+    /// 아직 뜨지 않은 새 세션(작업판의 작업 트리 세션)에 줄 요청을 만든다. 넣지는 않는다: 돌려준 글을 그 세션의 첫 입력으로 준다.
+    /// 설정 · 글 길이 · 시간당 횟수를 본다. 확인은 부르는 쪽이 세션을 만들기 전에 한다.
+    /// </summary>
+    public (string Text, bool IsError, RelayRequest? Request) Reserve(Session from, Session to, string message, string? label = null)
+    {
+        if (CheckReserve(from) is { } refused) return (refused, true, null);
+        message = Clean(message);
+        if (message.Length == 0) return (Loc.T("relay.emptyMessage"), true, null);
+        if (message.Length > MaxMessageChars) return (Loc.F("relay.tooLong", MaxMessageChars), true, null);
+        var request = new RelayRequest
+        {
+            Id = "r-" + Guid.NewGuid().ToString("N")[..8],
+            FromId = from.Id,
+            ToId = to.Id,
+            ToTitle = to.Title,
+            Message = message,
+            SentAt = Now(),
+            AwaitingStart = true,
+        };
+        _requests[request.Id] = request;
+        _sent.TryAdd(from.Id, []);
+        _sent[from.Id].Add(Now());
+        var head = (label is null ? "" : label + " · ") + Loc.F("relay.envelopeHead", OneLine(from.Title), from.AgentLabel, request.Id);
+        AppLog.Info($"세션 요청(새 세션) {request.Id} {from.Id} → {to.Id} {message.Length}자");
+        Sent?.Invoke(from, to, request);
+        return (Envelope(head, request), false, request);
+    }
+
     /// <summary>
     /// 받는 세션에 넣을 글. 터미널 제어 문자(ESC 등)는 지운다: 붙여넣기 끝 표시(ESC[201~)를 끼워 넣어
     /// 붙여넣기 밖으로 키를 보내는 일을 막는다. 줄바꿈 · 탭만 남긴다.
@@ -325,11 +364,19 @@ public sealed class SessionRelay
         }
     }
 
-    /// <summary>세션을 닫거나 다시 시작했다. 받은 요청은 끝난 것으로, 보낸 요청의 기록은 지운다.</summary>
-    public void Forget(Session session)
+    /// <summary>
+    /// 세션을 닫거나 다시 시작했다. 받은 요청은 끝난 것으로, 보낸 요청의 기록은 지운다.
+    /// <paramref name="starting"/>: 세션을 띄우는 참이다. 첫 입력으로 줄 요청(<see cref="Reserve"/>)은 이때 남긴다.
+    /// </summary>
+    public void Forget(Session session, bool starting = false)
     {
         foreach (var r in _requests.Values.Where(r => r.ToId == session.Id && !r.Settled).ToList())
         {
+            if (starting && r.AwaitingStart)
+            {
+                r.AwaitingStart = false;
+                continue;
+            }
             r.Gone = true;
             Wake(r.Id);
             Settled?.Invoke(r);

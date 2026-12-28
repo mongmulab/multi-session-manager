@@ -118,7 +118,8 @@ public sealed class DelegateMcpServer
                 + "Answers are another model's output: check them before using them. Do not pass along secrets. The user may limit or decline requests.\n"
                 + "For larger work there is a shared task board: board_add puts a task on it, board_assign hands a task to a session (like ask_session, "
                 + "and the task becomes done with that session's answer), board_update changes a task's status, and board_list shows every task; "
-                + "with wait_seconds it waits until the assigned tasks finish. All sessions see the same board.");
+                + "with wait_seconds it waits until the assigned tasks finish. All sessions see the same board. "
+                + "board_assign with new_session gives a file-editing task its own git worktree and a new session, so parallel edits stay apart.");
         return new JsonObject
         {
             ["protocolVersion"] = asked is not null && KnownProtocols.Contains(asked) ? asked : KnownProtocols[0],
@@ -215,10 +216,15 @@ public sealed class DelegateMcpServer
             ["name"] = TaskBoard.AssignTool,
             ["description"] = "Hand a task to another session. Its title and detail are typed into that session's prompt, the same way as ask_session "
                 + "(the session must be waiting for input; the user may be asked to confirm; hourly limits apply). "
-                + "When that session answers with answer_request, the task becomes done with the answer as its result.",
+                + "When that session answers with answer_request, the task becomes done with the answer as its result. "
+                + "For a task that edits files, give new_session instead of session: the app makes a separate git worktree and branch (msm/board-...) "
+                + "of your repository for this task alone and opens a new session there with that CLI, so parallel tasks never overwrite each other's files. "
+                + "The worker commits on that branch; board_list shows the branch, and merging is left to the user. "
+                + "new_session works only if the user turned it on in settings, and at most " + DelegateOptions.BoardMaxWorktrees + " such tasks run at once.",
             ["inputSchema"] = Schema(
                 ("task_id", Str("The task id from board_add or board_list.")),
-                ("session", Str("The session id from list_sessions, or its exact title."))),
+                ("session", Str("The session id from list_sessions, or its exact title.")),
+                ("new_session", Str("claude, codex or agy: open a new session of this CLI in a new worktree for this task (instead of session)."))),
         },
         new JsonObject
         {
