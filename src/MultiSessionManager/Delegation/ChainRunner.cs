@@ -51,6 +51,7 @@ public enum ChainEnd
     Timeout,
     StepFailed,
     SessionGone,
+    UsageLimit,
 }
 
 /// <summary>돌고 있거나 끝난 사슬 하나.</summary>
@@ -63,6 +64,8 @@ public sealed class ChainRun
     public ChainEnd? End { get; set; }
     /// <summary>멈춘 단계의 세션 제목(알림용).</summary>
     public string? EndSession { get; set; }
+    /// <summary>한도로 멈췄을 때 어느 한도였는지.</summary>
+    public string? EndNote { get; set; }
     public List<string?> Answers { get; } = [];
     public CancellationTokenSource Cancel { get; } = new();
     public bool Running => End is null;
@@ -81,6 +84,9 @@ public sealed class ChainRunner
     public TimeSpan PollInterval { get; set; } = TimeSpan.FromSeconds(2);
 
     public Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.Now;
+
+    /// <summary>세션의 CLI 가 한도에 가까우면 그 설명, 아니면 null. 그 단계 앞에서 멈춘다(한도를 넘겨 중간에 끊기기보다 낫다).</summary>
+    public Func<Session, string?> LimitNote { get; set; } = _ => null;
 
     public ChainRun? Current { get; private set; }
 
@@ -136,6 +142,12 @@ public sealed class ChainRunner
                 if (_find(step.SessionId) is not { } session)
                 {
                     Finish(run, ChainEnd.MissingSession, null);
+                    return;
+                }
+                if (LimitNote(session) is { } note)
+                {
+                    run.EndNote = note;
+                    Finish(run, ChainEnd.UsageLimit, session.Title);
                     return;
                 }
                 // 받는 세션이 바쁘면 시간 상한까지 기다린다.
@@ -203,6 +215,7 @@ public sealed class ChainRunner
         ChainEnd.Timeout => Loc.F("chain.end.timeout", run.Preset.Name, run.Current + 1, run.EndSession ?? ""),
         ChainEnd.StepFailed => Loc.F("chain.end.failed", run.Preset.Name, run.Current + 1, run.EndSession ?? ""),
         ChainEnd.SessionGone => Loc.F("chain.end.gone", run.Preset.Name, run.Current + 1, run.EndSession ?? ""),
+        ChainEnd.UsageLimit => Loc.F("chain.end.limit", run.Preset.Name, run.Current + 1, run.EndSession ?? "", run.EndNote ?? ""),
         _ => "",
     };
 }

@@ -17,16 +17,30 @@ public partial class ContestDialog : Window
     public IReadOnlyList<string> Kinds => _kinds.Where(b => b.IsChecked == true).Select(b => (string)b.Tag).ToList();
 
     /// <param name="available">이 PC 에서 띄울 수 있는 CLI(claude · codex · agy).</param>
-    public ContestDialog(string root, IReadOnlyCollection<string> available, string name)
+    /// <param name="limitNote">한도에 가까운 CLI 의 설명. 있으면 그 CLI 는 처음에 빼 둔다(사용자가 다시 고를 수 있다).</param>
+    public ContestDialog(string root, IReadOnlyCollection<string> available, string name, Func<string, string?>? limitNote = null)
     {
         InitializeComponent();
         _root = root;
         Heading.Text = Loc.F("contest.heading", Path.GetFileName(root));
+        var limited = new List<string>();
         foreach (var kind in Contest.Kinds.Where(available.Contains))
         {
-            var box = new CheckBox { Content = Agents.AgentRouter.DisplayName(kind), Tag = kind, IsChecked = true, Margin = new Thickness(0, 4, 18, 0), Foreground = (System.Windows.Media.Brush)FindResource("TextBrush") };
+            var note = limitNote?.Invoke(kind);
+            var box = new CheckBox { Content = Agents.AgentRouter.DisplayName(kind), Tag = kind, IsChecked = note is null, Margin = new Thickness(0, 4, 18, 0), Foreground = (System.Windows.Media.Brush)FindResource("TextBrush") };
+            if (note is not null)
+            {
+                box.Content = Agents.AgentRouter.DisplayName(kind) + " (" + Loc.T("usage.limit.short") + ")";
+                box.ToolTip = Loc.F("usage.limit.contest", note);
+                limited.Add(note);
+            }
             _kinds.Add(box);
             KindBoxes.Children.Add(box);
+        }
+        if (limited.Count > 0)
+        {
+            ErrorText.Text = Loc.F("usage.limit.contest", string.Join(", ", limited));
+            ErrorText.Visibility = Visibility.Visible;
         }
         NameBox.Text = name;
         NameBox.TextChanged += (_, _) => ShowWhere();

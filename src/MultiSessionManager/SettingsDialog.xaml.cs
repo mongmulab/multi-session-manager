@@ -33,6 +33,8 @@ public partial class SettingsDialog : Window
         UpdateBox.IsChecked = settings.CheckForUpdates;
         AgyPluginBox.IsChecked = settings.AgyPlugin;
         UsageBox.IsChecked = settings.ShowUsage;
+        foreach (var n in Usage.UsageGuard.Choices) UsageLimitBox.Items.Add(n == 0 ? Loc.T("usage.limit.off") : n + "%");
+        UsageLimitBox.SelectedIndex = Math.Max(0, Array.IndexOf(Usage.UsageGuard.Choices, Usage.UsageGuard.Choices.LastOrDefault(n => n <= settings.UsageLimitPercent)));
         TrayMinBox.IsChecked = settings.MinimizeToTray;
         TrayCloseBox.IsChecked = settings.CloseToTray;
         NotifyBox.IsChecked = settings.Notify;
@@ -388,6 +390,7 @@ public partial class SettingsDialog : Window
         _settings.CheckForUpdates = UpdateBox.IsChecked == true;
         _settings.AgyPlugin = AgyPluginBox.IsChecked == true;
         _settings.ShowUsage = UsageBox.IsChecked == true;
+        _settings.UsageLimitPercent = Usage.UsageGuard.Choices[Math.Max(0, UsageLimitBox.SelectedIndex)];
         _settings.MinimizeToTray = TrayMinBox.IsChecked == true;
         _settings.CloseToTray = TrayCloseBox.IsChecked == true;
         _settings.Notify = NotifyBox.IsChecked == true;

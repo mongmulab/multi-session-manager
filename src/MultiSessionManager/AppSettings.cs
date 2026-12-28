@@ -27,6 +27,12 @@ public sealed class AppSettings
     /// <summary>하단 상태줄에 CLI 별 사용 한도(5시간 · 주간)를 보이는지. 켜면 Claude 세션은 상태줄 중계를 거친다.</summary>
     public bool ShowUsage { get; set; }
 
+    /// <summary>
+    /// 일을 넘길 때(작업 사슬 · 일 넘기기 · 리뷰 · 비교 실행) 받을 CLI 가 이 비율(%) 이상 한도를 썼으면 피한다. 0 은 끔.
+    /// 사용량 표시가 모은 값을 쓰므로 <see cref="ShowUsage"/> 가 켜져 있어야 동작한다.
+    /// </summary>
+    public int UsageLimitPercent { get; set; } = 90;
+
     /// <summary>창을 최소화하면 작업 표시줄 대신 알림 영역(트레이)으로 숨긴다.</summary>
     public bool MinimizeToTray { get; set; } = true;
 

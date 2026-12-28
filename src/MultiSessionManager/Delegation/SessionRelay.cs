@@ -57,6 +57,9 @@ public sealed class SessionRelay
 
     public Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.Now;
 
+    /// <summary>세션의 CLI 가 한도에 가까우면 그 설명. 목록에 붙이고, 그 세션에는 넘기지 않는다.</summary>
+    public Func<Session, string?> LimitNote { get; set; } = _ => null;
+
     /// <summary>사람에게 묻는다. 보내도 되면 true.</summary>
     public delegate Task<bool> Confirm(Session from, Session to, string message);
 
@@ -120,7 +123,9 @@ public sealed class SessionRelay
             if (!_isRunning(s)) continue;
             var state = s.Id == from.Id ? Loc.T("relay.state.self") : _canReceive(s) ? Loc.T("relay.state.ready") : Loc.T("relay.state.busy");
             lines.Append(s.Id).Append(" · ").Append(OneLine(s.Title)).Append(" · ").Append(s.AgentLabel).Append(" · ").Append(state)
-                .Append(" · ").Append(s.WorkingDirectory).Append('\n');
+                .Append(" · ").Append(s.WorkingDirectory);
+            if (s.Id != from.Id && LimitNote(s) is { } note) lines.Append(" · ").Append(note);
+            lines.Append('\n');
         }
         return lines.Length == 0 ? Loc.T("relay.noSessions") : Loc.T("relay.listHead") + "\n" + lines.ToString().TrimEnd();
     }
@@ -159,6 +164,7 @@ public sealed class SessionRelay
         if (_requests.Values.FirstOrDefault(r => r.ToId == to.Id && !r.Settled) is { } open)
             return (Loc.F("relay.targetHasRequest", to.Title, open.Id), true);
         if (!_canReceive(to)) return (Loc.F("relay.targetBusy", to.Title), true);
+        if (LimitNote(to) is { } limit) return (Loc.F("relay.limited", to.Title, limit), true);
         var (_, wait) = Quota(from);
         if (wait > TimeSpan.Zero) return (Loc.F("relay.quota", Options.SessionMaxPerHour, Math.Max(1, (int)Math.Ceiling(wait.TotalMinutes))), true);
         if (Options.SessionToolConfirm && !await confirm(from, to, message)) return (Loc.T("relay.declined"), true);
