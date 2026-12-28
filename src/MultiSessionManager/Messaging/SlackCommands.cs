@@ -204,6 +204,11 @@ public static class SlackBlocks
         Section($":arrow_right: *{SlackReplies.Escape(s.Title)}* — {SlackReplies.Escape(what)}"),
         Code(screen, lines));
 
+    public static JsonArray Propose(SlackSessionView s, string text) => Build(
+        Section(Loc.F("slack.proposeSend", SlackReplies.Escape(s.Title), s.Number)),
+        Section(SlackReplies.Quote(text)),
+        Context(Loc.F("slack.proposeHint", s.Number)));
+
     public static JsonArray Help(bool input) => Build(
         Header(Loc.T("slack.helpTitle")),
         Section(Loc.T("slack.helpBody")),
@@ -268,6 +273,46 @@ public static class SlackReplies
     /// <summary>입력 명령의 결과: 한 줄 안내 + 잠시 뒤 화면.</summary>
     public static string Done(SlackSessionView s, string what, string? screen, int lines) =>
         $"*{Escape(s.Title)}* — {Escape(what)}" + Screen(screen, lines);
+
+    public static string Propose(SlackSessionView s, string text) =>
+        Loc.F("slack.proposeSend", Escape(s.Title), s.Number) + "\n" + Quote(text) + "\n" + Loc.F("slack.proposeHint", s.Number);
+
+    /// <summary>인용 블록(줄마다 &gt;). 길면 앞부분만.</summary>
+    public static string Quote(string text)
+    {
+        var t = text.Length > 2000 ? text[..2000] + "…" : text;
+        return string.Join("\n", Escape(t).Split('\n').Select(l => "&gt; " + l));
+    }
+
+    /// <summary>말을 어떤 명령으로 알아들었는지 보여 줄 꼴(`보기 3`). 다음부터 그대로 쓸 수 있게.</summary>
+    public static string Echo(SlackCommand c)
+    {
+        var word = Loc.T(c.Kind switch
+        {
+            SlackCommandKind.Show => "slack.word.show",
+            SlackCommandKind.List => "slack.word.list",
+            SlackCommandKind.Help => "slack.word.help",
+            SlackCommandKind.Approve => "slack.word.approve",
+            SlackCommandKind.Deny => "slack.word.deny",
+            SlackCommandKind.Stop => "slack.word.stop",
+            _ => "slack.word.send",
+        });
+        return c.Argument.Length == 0 ? word : word + " " + c.Argument;
+    }
+
+    /// <summary>알아들은 명령을 답 끝에 작게 붙인다.</summary>
+    public static SlackPost WithGuess(SlackPost post, string? guessed)
+    {
+        if (guessed is null) return post;
+        var line = Loc.F("slack.guessed", Escape(guessed));
+        JsonArray? blocks = null;
+        if (post.Blocks is not null)
+        {
+            blocks = (JsonArray)post.Blocks.DeepClone();
+            blocks.Add(SlackBlocks.Context(line));
+        }
+        return new SlackPost(post.Text + "\n" + line, blocks);
+    }
 
     public static string NotFound(string argument) => Loc.F("slack.notFound", Escape(argument));
 

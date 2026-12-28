@@ -266,6 +266,22 @@ try {
         Check "입력: 실제로 파일이 생김" (Test-Path (Join-Path $plan "kiwi.txt")) ""
     }
 
+    # ── 말로 하기: 명령 꼴이 아니어도 알아듣는다. 글을 넣는 것은 되묻고 "네" 를 기다린다 ──
+    $post = Ask $me "im" "planner 상황 알려줘" 15
+    Check "말: 세션 이름 + 상황 → 화면 보기" ((Body $post) -match '```' -and (Body $post) -match '알아들었습니다: `보기 1`') ((Body $post) -split "`n" | Select-Object -Last 1)
+    $post = Ask $me "im" "planner 에 Reply with exactly PAPAYA-5 and nothing else" 10
+    Check "말: 지시는 되물음(바로 넣지 않음)" ((Body $post) -match '보낼까요' -and (Body $post) -match 'Reply with exactly PAPAYA-5') ((Body $post) -split "`n" | Select-Object -First 1)
+    $post = Ask $me "im" "아니" 10
+    Check "말: 아니 → 보내지 않음" ((Body $post) -match '보내지 않았습니다') (Body $post)
+    Ask $me "im" "planner 에 Reply with exactly PAPAYA-5 and nothing else" 10 | Out-Null
+    $before = $fake.PostsSnapshot().Count
+    $post = Ask $me "im" "네" 20
+    Check "말: 네 → 보냄" ((Body $post) -match '보냈습니다') ((Body $post) -split "`n" | Select-Object -First 1)
+    $done = NewPost $before '작업을 마쳤습니다[\s\S]*PAPAYA-5' 120
+    Check "말: 되물은 지시로 Claude 가 일하고 끝 알림" ($done -ne "") ($done.Substring(0, [math]::Min(200, $done.Length)))
+    $post = Ask $me "im" "네" 10
+    Check "말: 되물은 것이 없으면 네 는 하지 않음" ((Body $post) -notmatch '보냈습니다') ((Body $post) -split "`n" | Select-Object -First 1)
+
     # Slack 이 연결을 바꾸라고 하면 다시 붙고, 그 뒤에도 답한다.
     $opens = $fake.Opens
     $fake.Push('{"type":"disconnect","reason":"refresh_requested"}')
@@ -276,7 +292,7 @@ try {
     Check "다시 연결: 그 뒤에도 답함" ((Body $post) -match 'planner') (Body $post)
 
     $log = Get-Content (Join-Path $env:LOCALAPPDATA "MultiSessionManager\logs\app-$(Get-Date -Format yyyyMMdd).log") -Encoding UTF8 -ErrorAction SilentlyContinue
-    $leak = @($log | Where-Object { $_ -match 'xoxb-e2e|xapp-e2e|hunter2secret|PINEAPPLE|MANGO-7|KIWI-9' })
+    $leak = @($log | Where-Object { $_ -match 'xoxb-e2e|xapp-e2e|hunter2secret|PINEAPPLE|MANGO-7|KIWI-9|PAPAYA-5' })
     Check "기록: 토큰 · 메시지 글이 앱 기록에 없음" ($leak.Count -eq 0) ($leak -join " / ")
 }
 finally {

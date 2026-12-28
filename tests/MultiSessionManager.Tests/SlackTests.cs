@@ -105,6 +105,103 @@ public sealed class SlackTests
         Assert.Equal(1, SlackReplies.FindForAnswer([V(1, false), V(2, true)], "1")?.Number);
     }
 
+    private static readonly SlackSessionView[] Natural =
+    [
+        new(1, "s1", "게임개발", "작업 중", "Claude", "game-dev"),
+        new(2, "s2", "planner", "입력 대기", "Codex", "plan"),
+        new(3, "s3", "블로그", "확인 필요", "Claude", "blog", true),
+    ];
+
+    [Theory]
+    [InlineData("게임개발의 작업 상황을 알려줘", SlackCommandKind.Show, "1")]
+    [InlineData("planner 어때?", SlackCommandKind.Show, "2")]
+    [InlineData("3번 화면 보여줘", SlackCommandKind.Show, "3")]
+    [InlineData("game-dev", SlackCommandKind.Show, "1")]
+    [InlineData("다들 뭐 해?", SlackCommandKind.List, "")]
+    [InlineData("세션 목록 보여줘", SlackCommandKind.List, "")]
+    [InlineData("승인해줘", SlackCommandKind.Approve, "")]
+    [InlineData("블로그 승인해 줘", SlackCommandKind.Approve, "3")]
+    [InlineData("3번 거절", SlackCommandKind.Deny, "3")]
+    [InlineData("planner 멈춰", SlackCommandKind.Stop, "2")]
+    [InlineData("how is planner doing", SlackCommandKind.Show, "2")]
+    [InlineData("사용법 알려줘", SlackCommandKind.Help, "")]
+    [InlineData("what's everyone doing?", SlackCommandKind.List, "")]
+    [InlineData("#3 deny", SlackCommandKind.Deny, "3")]
+    [InlineData("stop planner", SlackCommandKind.Stop, "2")]
+    public void Understands_plain_words(string text, SlackCommandKind kind, string target)
+    {
+        var g = SlackIntent.Guess(text, Natural);
+        Assert.NotNull(g);
+        Assert.Equal(kind, g!.Command.Kind);
+        Assert.Equal(target, g.Command.Argument);
+        Assert.False(g.Propose);
+    }
+
+    [Theory]
+    [InlineData("게임개발에 테스트 돌리고 결과 정리해 줘", "1", "테스트 돌리고 결과 정리해 줘")]
+    [InlineData("3번에 README 오타 고쳐 줘", "3", "README 오타 고쳐 줘")]
+    [InlineData("planner 이거 마무리해 줘", "2", "이거 마무리해 줘")]
+    [InlineData("planner 에 Reply with PAPAYA", "2", "Reply with PAPAYA")]
+    [InlineData("session 2: run the tests", "2", "run the tests")]
+    [InlineData("오늘 일정을 planner 에 정리해 달라고 해", "2", "오늘 일정을 planner 에 정리해 달라고 해")]
+    public void Instructions_are_proposed_not_sent(string text, string target, string body)
+    {
+        var g = SlackIntent.Guess(text, Natural);
+        Assert.NotNull(g);
+        Assert.Equal(SlackCommandKind.Send, g!.Command.Kind);
+        Assert.True(g.Propose);
+        Assert.Equal(target, g.Command.Argument);
+        Assert.Equal(body, g.Command.Text);
+    }
+
+    [Theory]
+    [InlineData("안녕")]
+    [InlineData("오늘 날씨 좋다")]
+    [InlineData("install all the things")]
+    public void Unrelated_words_are_not_guessed(string text) => Assert.Null(SlackIntent.Guess(text, Natural));
+
+    [Fact]
+    public void Long_text_with_approve_word_is_an_instruction()
+    {
+        var g = SlackIntent.Guess("planner 에 승인 절차 문서를 새로 쓰고 표로 정리해 달라고 전해 줘", Natural);
+        Assert.Equal(SlackCommandKind.Send, g!.Command.Kind);
+    }
+
+    [Fact]
+    public void Same_length_names_are_ambiguous()
+    {
+        SlackSessionView[] two = [new(1, "a", "alpha", "", "Claude", "x1"), new(2, "b", "alpha", "", "Codex", "x2")];
+        Assert.Null(SlackIntent.Guess("alpha 테스트 돌려 줘", two));
+    }
+
+    [Theory]
+    [InlineData("네", true)]
+    [InlineData("응!", true)]
+    [InlineData("yes", true)]
+    [InlineData("ㅇㅇ", true)]
+    [InlineData("네 근데 잠깐", false)]
+    [InlineData("아니", false)]
+    public void Confirm_words(string text, bool confirm) => Assert.Equal(confirm, SlackIntent.IsConfirm(text));
+
+    [Fact]
+    public void Proposal_text_formats()
+    {
+        var v = Natural[1];
+        var text = SlackReplies.Propose(v, "a > b");
+        Assert.Contains("planner", text);
+        Assert.Contains("&gt; a &gt; b", text);
+        Assert.Equal(3, SlackBlocks.Propose(v, "x").Count);
+    }
+
+    [Fact]
+    public void Guess_is_echoed_as_a_command()
+    {
+        Assert.Equal("보기 3", SlackReplies.Echo(new SlackCommand(SlackCommandKind.Show, "3")));
+        var post = SlackReplies.WithGuess(new SlackPost("x", new System.Text.Json.Nodes.JsonArray()), "보기 3");
+        Assert.Contains("`보기 3`", post.Text);
+        Assert.Single(post.Blocks!);
+    }
+
     [Fact]
     public void Message_age_from_ts()
     {

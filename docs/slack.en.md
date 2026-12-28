@@ -60,6 +60,22 @@ Turn on **Instruct and approve sessions from Slack** in the Slack connection win
 After typing, the bot replies with the end of the screen a moment later, and a ✅ notification arrives when the work is done.
 Korean commands work too: `목록` · `보기` · `도움` · `보내기` · `승인` · `거절` · `선택` · `중지`.
 
+### Plain words
+
+Messages that are not in command form are understood when they include a session name (or folder name, or `session 3` / `#3`). No AI is called; only the words are matched.
+
+| You send | Understood as |
+|---|---|
+| `how is planner doing` | `show` (shown right away) |
+| `what's everyone doing?` · `sessions` | `list` |
+| `approve` · `#3 deny` · `stop planner` | `yes` · `no` · `stop` (when instructing is on) |
+| `session 2: run the tests and summarize` | `send` — **asked back first, not typed in** |
+
+- The reply ends with "Understood as: `show 1`", so you can use the command directly next time
+- For anything that would type text into a session, the bot shows which session and what text, and sends it only if you reply `yes` within 2 minutes. `no` or any other message cancels
+- When the message starts with the session name, the name (and a following `:`) is removed. Otherwise the whole message is sent
+- Two sessions with the same name can't be told apart; use the number. A long message is treated as an instruction even if it contains a word like `approve`
+
 ## Safety
 
 - Only direct messages from the configured member ID are accepted. Channels and other people are ignored
