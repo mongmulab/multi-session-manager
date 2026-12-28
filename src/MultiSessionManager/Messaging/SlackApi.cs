@@ -43,6 +43,14 @@ public sealed class SlackApi(HttpClient http, string baseUrl = "https://slack.co
         return CallAsync("chat.postMessage", botToken, body, ct);
     }
 
+    /// <summary>보낸 메시지를 고친다(눌린 버튼을 거둘 때).</summary>
+    public Task<SlackResult> UpdateAsync(string botToken, string channel, string ts, string text, JsonArray? blocks, CancellationToken ct)
+    {
+        var body = new JsonObject { ["channel"] = channel, ["ts"] = ts, ["text"] = text };
+        if (blocks is not null) body["blocks"] = blocks.DeepClone();
+        return CallAsync("chat.update", botToken, body, ct);
+    }
+
     private async Task<SlackResult> CallAsync(string method, string token, JsonObject body, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, baseUrl + method)

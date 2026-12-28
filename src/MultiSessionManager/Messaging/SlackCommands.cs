@@ -169,11 +169,42 @@ public static class SlackBlocks
         return array;
     }
 
-    public static JsonArray Notice(SlackSessionView s, AgentActivity notice, string body, string? screen, int lines, bool answerHint) => Build(
+    /// <param name="buttons">확인 알림에 [승인] [2번 고르기] [거절] 버튼을 붙인다. 버튼 값은 세션 Id 로 짚는 명령이라 번호가 바뀌어도 맞는 세션에 간다.</param>
+    public static JsonArray Notice(SlackSessionView s, AgentActivity notice, string body, string? screen, int lines, bool answerHint,
+        bool buttons = false) => Build(
         Section($"{NoticeIcon(notice)} *{SlackReplies.Escape(s.Title)}* — {SlackReplies.Escape(body)}"),
         Context(Meta(s)),
         Code(screen, lines),
+        answerHint && buttons
+            ? Actions(Button("msm_approve", Loc.T("slack.btn.approve"), $"승인 id:{s.Id}", "primary"),
+                Button("msm_pick2", Loc.T("slack.btn.pick2"), $"선택 id:{s.Id} 2"),
+                Button("msm_deny", Loc.T("slack.btn.deny"), $"거절 id:{s.Id}", "danger"))
+            : null,
         Context(answerHint ? Loc.F("slack.noticeAnswer", s.Number) : Loc.F("slack.noticeTail", s.Number)));
+
+    public static JsonObject Button(string actionId, string label, string value, string? style = null)
+    {
+        var b = new JsonObject
+        {
+            ["type"] = "button", ["action_id"] = actionId, ["value"] = value,
+            ["text"] = new JsonObject { ["type"] = "plain_text", ["text"] = label, ["emoji"] = true },
+        };
+        if (style is not null) b["style"] = style;
+        return b;
+    }
+
+    public static JsonObject Actions(params JsonObject[] buttons) =>
+        new() { ["type"] = "actions", ["elements"] = new JsonArray([.. buttons]) };
+
+    /// <summary>눌린 메시지: 버튼 줄을 빼고 누른 것을 한 줄 남긴다.</summary>
+    public static JsonArray Pressed(JsonArray? original, string label)
+    {
+        var blocks = new JsonArray();
+        foreach (var b in original ?? [])
+            if (b is JsonObject o && (string?)o["type"] != "actions") blocks.Add(o.DeepClone());
+        blocks.Add(Context(Loc.F("slack.pressed", SlackReplies.Escape(label))));
+        return blocks;
+    }
 
     public static JsonArray List(IReadOnlyList<SlackSessionView> sessions)
     {
@@ -203,6 +234,14 @@ public static class SlackBlocks
     public static JsonArray Done(SlackSessionView s, string what, string? screen, int lines) => Build(
         Section($":arrow_right: *{SlackReplies.Escape(s.Title)}* — {SlackReplies.Escape(what)}"),
         Code(screen, lines));
+
+    /// <param name="nonce">버튼이 이 되물음에만 듣게 하는 표. null 이면 버튼을 붙이지 않는다.</param>
+    public static JsonArray Propose(SlackSessionView s, string text, string? nonce = null) => Build(
+        Section(Loc.F("slack.proposeSend", SlackReplies.Escape(s.Title), s.Number)),
+        Section(SlackReplies.Quote(text)),
+        nonce is null ? null : Actions(Button("msm_confirm", Loc.T("slack.btn.send"), "confirm:" + nonce, "primary"),
+            Button("msm_cancel", Loc.T("slack.btn.cancel"), "cancel:" + nonce)),
+        Context(Loc.F("slack.proposeHint", s.Number)));
 
     public static JsonArray Help(bool input) => Build(
         Header(Loc.T("slack.helpTitle")),
@@ -251,6 +290,8 @@ public static class SlackReplies
         var a = argument.Trim();
         if (a.Length == 0) return null;
         if (int.TryParse(a, out var n)) return sessions.FirstOrDefault(s => s.Number == n);
+        // 버튼이 보내는 꼴. 알림 뒤에 세션 순서가 바뀌어도 그 세션을 짚는다.
+        if (a.StartsWith("id:", StringComparison.Ordinal)) return sessions.FirstOrDefault(s => s.Id == a[3..]);
         var exact = sessions.Where(s => string.Equals(s.Title, a, StringComparison.OrdinalIgnoreCase)).ToList();
         if (exact.Count == 1) return exact[0];
         var prefix = sessions.Where(s => s.Title.StartsWith(a, StringComparison.OrdinalIgnoreCase)).ToList();
@@ -268,6 +309,46 @@ public static class SlackReplies
     /// <summary>입력 명령의 결과: 한 줄 안내 + 잠시 뒤 화면.</summary>
     public static string Done(SlackSessionView s, string what, string? screen, int lines) =>
         $"*{Escape(s.Title)}* — {Escape(what)}" + Screen(screen, lines);
+
+    public static string Propose(SlackSessionView s, string text) =>
+        Loc.F("slack.proposeSend", Escape(s.Title), s.Number) + "\n" + Quote(text) + "\n" + Loc.F("slack.proposeHint", s.Number);
+
+    /// <summary>인용 블록(줄마다 &gt;). 길면 앞부분만.</summary>
+    public static string Quote(string text)
+    {
+        var t = text.Length > 2000 ? text[..2000] + "…" : text;
+        return string.Join("\n", Escape(t).Split('\n').Select(l => "&gt; " + l));
+    }
+
+    /// <summary>말을 어떤 명령으로 알아들었는지 보여 줄 꼴(`보기 3`). 다음부터 그대로 쓸 수 있게.</summary>
+    public static string Echo(SlackCommand c)
+    {
+        var word = Loc.T(c.Kind switch
+        {
+            SlackCommandKind.Show => "slack.word.show",
+            SlackCommandKind.List => "slack.word.list",
+            SlackCommandKind.Help => "slack.word.help",
+            SlackCommandKind.Approve => "slack.word.approve",
+            SlackCommandKind.Deny => "slack.word.deny",
+            SlackCommandKind.Stop => "slack.word.stop",
+            _ => "slack.word.send",
+        });
+        return c.Argument.Length == 0 ? word : word + " " + c.Argument;
+    }
+
+    /// <summary>알아들은 명령을 답 끝에 작게 붙인다.</summary>
+    public static SlackPost WithGuess(SlackPost post, string? guessed)
+    {
+        if (guessed is null) return post;
+        var line = Loc.F("slack.guessed", Escape(guessed));
+        JsonArray? blocks = null;
+        if (post.Blocks is not null)
+        {
+            blocks = (JsonArray)post.Blocks.DeepClone();
+            blocks.Add(SlackBlocks.Context(line));
+        }
+        return new SlackPost(post.Text + "\n" + line, blocks);
+    }
 
     public static string NotFound(string argument) => Loc.F("slack.notFound", Escape(argument));
 

@@ -69,7 +69,10 @@ public partial class MainWindow
         if (dialog.AllowedNow) prep = AllowRepo(prep);
         // 메뉴에서 직접 맡긴 것은 수준과 상관없이 수동 작업이다(결과는 사용자가 돌려보낸다).
         if (!_delegator.Start(session, prep, DelegateMode.Manual, dialog.ExtraInstructions)) return;
-        SetStatus(Loc.F("delegate.started", _delegator.Runner.DisplayName, session.Title));
+        var skipped = Delegation.Reviewers.Kinds(options.Reviewer).Except(Delegation.Reviewers.Kinds(_delegator.ReviewerFilter(options.Reviewer)))
+            .Select(k => UsageLimitFor(k) is { } l ? Usage.UsageGuard.Note(l, DateTimeOffset.Now) : k).ToList();
+        SetStatus(Loc.F("delegate.started", _delegator.Runner.DisplayName, session.Title)
+            + (skipped.Count == 0 ? "" : " · " + Loc.F("usage.limit.reviewSkipped", string.Join(", ", skipped))));
     }
 
     /// <summary>외부 전송 허락을 설정에 넣는다. 수동 맡기기와 에이전트 요청이 같이 쓴다.</summary>

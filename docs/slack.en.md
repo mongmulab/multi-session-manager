@@ -19,7 +19,9 @@ Open **Slack connection…** from the app menu or the command palette.
 5. In Slack, your profile → **⋮** → **Copy member ID** (`U…`) goes in the **member ID** box
 6. Check **Turn on the Slack connection** and click **Test connection**. The bot sends you a test message
 
-The manifest asks only for `chat:write`, `im:history`, `im:write` and the `message.im` event. Channel messages are not read.
+The manifest asks only for `chat:write`, `im:history`, `im:write` and the `message.im` event. Channel messages are not read. Interactivity is on so buttons can be pressed (they arrive over Socket Mode, so no URL is needed).
+
+**If you created the app with 0.16**, buttons won't work. Paste a freshly copied manifest under **App Manifest** in your Slack app's settings and save. The tokens stay the same.
 
 From then on, send commands in your direct messages with the bot (Session Manager) under **Apps** in Slack.
 
@@ -60,6 +62,32 @@ Turn on **Instruct and approve sessions from Slack** in the Slack connection win
 After typing, the bot replies with the end of the screen a moment later, and a ✅ notification arrives when the work is done.
 Korean commands work too: `목록` · `보기` · `도움` · `보내기` · `승인` · `거절` · `선택` · `중지`.
 
+### Buttons
+
+With instructing turned on, approval notices get **[Approve] [Pick 2] [Deny]** buttons, so you can answer without typing.
+
+- After a press, the buttons are removed from that notice and "Pressed: Approve" is left, so the same notice can't be answered twice
+- Buttons point at the session itself, not its number, so they still reach the right session if the order changes
+- Questions about plain-word instructions get **[Send] [Cancel]** buttons. Pressing a button from an earlier question sends nothing
+- The same rules as messages apply (configured member, direct message, recent, per-10-minute limit)
+- To go without buttons, turn off **Add buttons to approval notices and questions** in the Slack connection window
+
+### Plain words
+
+Messages that are not in command form are understood when they include a session name (or folder name, or `session 3` / `#3`). No AI is called; only the words are matched.
+
+| You send | Understood as |
+|---|---|
+| `how is planner doing` | `show` (shown right away) |
+| `what's everyone doing?` · `sessions` | `list` |
+| `approve` · `#3 deny` · `stop planner` | `yes` · `no` · `stop` (when instructing is on) |
+| `session 2: run the tests and summarize` | `send` — **asked back first, not typed in** |
+
+- The reply ends with "Understood as: `show 1`", so you can use the command directly next time
+- For anything that would type text into a session, the bot shows which session and what text, and sends it only if you reply `yes` within 2 minutes. `no` or any other message cancels
+- When the message starts with the session name, the name (and a following `:`) is removed. Otherwise the whole message is sent
+- Two sessions with the same name can't be told apart; use the number. A long message is treated as an instruction even if it contains a word like `approve`
+
 ## Safety
 
 - Only direct messages from the configured member ID are accepted. Channels and other people are ignored
@@ -84,5 +112,6 @@ Korean commands work too: `목록` · `보기` · `도움` · `보내기` · `�
 | Test reports an app token error | Socket Mode is on (it is when created from the manifest) and the app token has `connections:write` |
 | Bot token error | The app is installed to the workspace and you entered the `xoxb-` token |
 | Slack says you can't message the bot | In the app's **App Home**, turn on "Allow users to send…" under Messages Tab |
+| Pressing a button shows that the app isn't configured | Paste the manifest under App Manifest again (turns on Interactivity) |
 | No reply to commands | The app is running, the Slack connection window shows "Connected", and you are the configured member |
 | Reply says the commands are off | Turn on instructing and approving |

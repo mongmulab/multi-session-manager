@@ -22,6 +22,8 @@ public partial class MainWindow
     private string? _slackBot;
     private string? _slackDm;
     private readonly Queue<DateTime> _slackInputs = new();
+    // 말로 한 지시를 되물어 둔 것. 2분 안에 "네" 가 오면 그 세션(번호가 아니라 Id)에 보낸다.
+    private (string SessionId, string Text, DateTime At, string Nonce)? _slackProposal;
     // 확인을 묻기 시작한 때. Hook 순서에 따라 확인 화면이 떠 있는 동안 상태가 잠깐 Working 으로 바뀌기도 해서,
     // 묻기 시작하고 15초 안에는 "확인을 기다린다" 로 본다. 그 뒤의 Working 은 PC 에서 이미 답한 것일 수 있어(Esc 가 일을 끊는다) 믿지 않는다.
     private readonly Dictionary<string, DateTime> _slackAsked = [];
@@ -60,7 +62,7 @@ public partial class MainWindow
         }
         _slackBot = bot!.Trim();
         var socket = new SlackSocket(_slackApi, app!.Trim());
-        socket.Received += m => Dispatcher.InvokeAsync(() => OnSlackMessageAsync(m));
+        socket.Received += m => Dispatcher.InvokeAsync(() => OnSlackMessageSafeAsync(m));
         socket.StateChanged += (state, error) => Dispatcher.BeginInvoke(() =>
         {
             AppLog.Info($"Slack 상태 {state}" + (error is null ? "" : $" {error}"));
@@ -101,6 +103,27 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>명령을 처리하다 난 예외를 삼키지 않고 기록하고, 보낸 사람에게도 알린다.</summary>
+    private async Task OnSlackMessageSafeAsync(SlackMessage message)
+    {
+        try
+        {
+            // 누른 버튼은 먼저 거둔다(두 번 눌리지 않게). 받지 않을 사람이 누른 것은 건드리지 않는다.
+            if (message.Button is { } button && SlackReplies.Accept(message, App.Settings.Slack.UserId) && _slackBot is { } bot)
+            {
+                var r = await _slackApi.UpdateAsync(bot, message.Channel, button.MessageTs, Loc.F("slack.pressed", button.Label),
+                    SlackBlocks.Pressed(button.Blocks, button.Label), CancellationToken.None);
+                if (!r.Ok) AppLog.Info($"Slack 버튼 거두기 실패: {r.Error}");
+            }
+            await OnSlackMessageAsync(message);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Slack 명령 처리 실패", ex);
+            try { await SendSlackAsync(Loc.T("slack.failed"), message.Channel); } catch (Exception) { /* 보내기도 안 되면 기록만 */ }
+        }
+    }
+
     /// <summary>UI 스레드에서 돈다(세션 목록 · 화면을 읽는다).</summary>
     private async Task OnSlackMessageAsync(SlackMessage message)
     {
@@ -110,14 +133,57 @@ public partial class MainWindow
             AppLog.Info($"Slack 메시지 무시: 보낸 사람 {message.User} · 대화 {message.ChannelType}");
             return;
         }
-        var command = SlackCommand.Parse(SlackText.Plain(message.Text));
-        AppLog.Info($"Slack 명령 {command.Kind}");
+        var plain = SlackText.Plain(message.Text);
         var views = SlackViews();
         SlackPost reply;
+        // 되물음 버튼은 그 되물음에만 듣는다. 지난 것을 누르면 지금 것을 보내지 않는다.
+        if (plain.StartsWith("confirm:", StringComparison.Ordinal) || plain.StartsWith("cancel:", StringComparison.Ordinal))
+        {
+            var nonce = plain[(plain.IndexOf(':') + 1)..];
+            if (_slackProposal is not { } current || current.Nonce != nonce)
+            {
+                await SendSlackAsync(Loc.T("slack.proposeStale"), message.Channel);
+                return;
+            }
+            plain = plain.StartsWith("confirm:", StringComparison.Ordinal) ? "네" : "아니";
+        }
+        // 되물은 것에 대한 답이 먼저다("네" · "yes" 가 승인 명령과 겹친다).
+        if (_slackProposal is { } proposal)
+        {
+            _slackProposal = null;
+            if (DateTime.UtcNow - proposal.At <= SlackOptions.InputMaxAge && SlackIntent.IsConfirm(plain))
+            {
+                AppLog.Info("Slack 되물은 지시 보냄");
+                reply = views.FirstOrDefault(v => v.Id == proposal.SessionId) is { } target
+                    ? await SlackInputAsync(new SlackCommand(SlackCommandKind.Send, target.Number.ToString(), proposal.Text), message, views)
+                    : SlackReplies.NotFound("");
+                await SendSlackAsync(reply, message.Channel);
+                return;
+            }
+            if (SlackIntent.IsCancel(plain))
+            {
+                await SendSlackAsync(Loc.T("slack.proposeCancelled"), message.Channel);
+                return;
+            }
+        }
+        var command = SlackCommand.Parse(plain);
+        string? guessed = null;
+        if (command.Kind == SlackCommandKind.Unknown && SlackIntent.Guess(plain, views) is { } guess)
+        {
+            AppLog.Info($"Slack 말 → {guess.Command.Kind}" + (guess.Propose ? " (되물음)" : ""));
+            if (guess.Propose)
+            {
+                await SendSlackAsync(SlackPropose(guess), message.Channel);
+                return;
+            }
+            command = guess.Command;
+            guessed = SlackReplies.Echo(command);
+        }
+        AppLog.Info($"Slack 명령 {command.Kind}");
         if (command.IsInput)
         {
             reply = await SlackInputAsync(command, message, views);
-            await SendSlackAsync(reply, message.Channel);
+            await SendSlackAsync(SlackReplies.WithGuess(reply, guessed), message.Channel);
             return;
         }
         switch (command.Kind)
@@ -141,7 +207,21 @@ public partial class MainWindow
                 reply = SlackReplies.Unknown();
                 break;
         }
-        await SendSlackAsync(reply, message.Channel);
+        await SendSlackAsync(SlackReplies.WithGuess(reply, guessed), message.Channel);
+    }
+
+    /// <summary>말로 한 지시: 바로 넣지 않고 어느 세션에 무엇을 보낼지 보여 주고 "네" 를 기다린다.</summary>
+    private SlackPost SlackPropose(SlackGuess guess)
+    {
+        var view = guess.View!;
+        if (!App.Settings.Slack.AllowInput) return Loc.T("slack.inputOff");
+        var text = SlackText.ForInput(guess.Command.Text);
+        if (text is null) return Loc.T("slack.sendEmpty");
+        if (text.Length > SlackOptions.MaxInputChars) return Loc.F("slack.sendTooLong", SlackOptions.MaxInputChars);
+        var nonce = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(6));
+        _slackProposal = (view.Id, text, DateTime.UtcNow, nonce);
+        return new SlackPost(SlackReplies.Propose(view, text),
+            SlackBlocks.Propose(view, text, App.Settings.Slack.Buttons ? nonce : null));
     }
 
     /// <summary>
@@ -252,7 +332,7 @@ public partial class MainWindow
         var body = TrayNotice.Body(notice, detail);
         var screen = await ScreenTailAsync(session.Id, lines);
         // 휴대폰 알림에는 글만 보이므로 글은 짧게(첫 줄), 대화에는 블록이 보인다.
-        var post = new SlackPost($"{view.Title} — {body}", SlackBlocks.Notice(view, notice, body, screen, lines, answer));
+        var post = new SlackPost($"{view.Title} — {body}", SlackBlocks.Notice(view, notice, body, screen, lines, answer, App.Settings.Slack.Buttons));
         AppLog.Info($"Slack 알림 {session.Id} {notice}");
         await SendSlackAsync(post, null);
     }

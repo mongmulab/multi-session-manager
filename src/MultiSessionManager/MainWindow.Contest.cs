@@ -36,7 +36,8 @@ public partial class MainWindow
         }
         // 작업 트리는 저장소 맨 위에서 만든다(worktree 세션에서 열었으면 원본 저장소로).
         root = Git.GitDiff.MainRepository(root) ?? root;
-        var dialog = new ContestDialog(root, _router.Kinds.ToList(), Contest.SuggestName(DateTime.Now)) { Owner = this };
+        var dialog = new ContestDialog(root, _router.Kinds.ToList(), Contest.SuggestName(DateTime.Now),
+            kind => UsageLimitFor(kind) is { } l ? Usage.UsageGuard.Note(l, DateTimeOffset.Now) : null) { Owner = this };
         if (dialog.ShowDialog() != true) return;
         var contest = new Contest { Name = dialog.ContestName, Task = dialog.Task, Root = root };
         var kinds = dialog.Kinds;

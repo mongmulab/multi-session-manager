@@ -84,7 +84,10 @@ public sealed class Delegator
     public Delegator(Func<AppSettings> settings, IReviewRunner runner) : this(settings, _ => runner) { }
 
     /// <summary>지금 설정에서 고른 리뷰어.</summary>
-    public IReviewRunner Runner => _runnerFor(Options.Reviewer);
+    public IReviewRunner Runner => _runnerFor(ReviewerFilter(Options.Reviewer));
+
+    /// <summary>설정의 리뷰어 묶음에서 지금 쓸 것을 고른다(한도에 가까운 CLI 를 뺀다). 기본은 그대로.</summary>
+    public Func<string, string> ReviewerFilter { get; set; } = name => name;
 
     /// <summary>리뷰가 끝났다(성공이든 실패든). 알림 · 결과 창은 받는 쪽이 정한다.</summary>
     public event Action<Session, DelegationJob>? Finished;

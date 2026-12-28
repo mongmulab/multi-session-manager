@@ -27,6 +27,7 @@ public class FakeSlack {
   public string Base;
   public int Opens;
   public List<string> Posts = new List<string>();
+  public List<string> Updates = new List<string>();
   public List<string> Acks = new List<string>();
   public List<string> Calls = new List<string>();
 
@@ -74,6 +75,9 @@ public class FakeSlack {
     } else if (path.EndsWith("chat.postMessage")) {
       lock (Posts) Posts.Add(auth + " " + body);
       reply = "{\"ok\":true}";
+    } else if (path.EndsWith("chat.update")) {
+      lock (Updates) Updates.Add(body);
+      reply = "{\"ok\":true}";
     } else if (path.EndsWith("auth.test")) {
       reply = "{\"ok\":true,\"team\":\"e2e\",\"user\":\"bot\"}";
     } else reply = "{\"ok\":false,\"error\":\"unknown_method\"}";
@@ -120,7 +124,7 @@ New-Item -ItemType Directory -Force $OutDir | Out-Null
 $state = Join-Path $OutDir "state.json"
 $settingsFile = Join-Path $OutDir "settings.json"
 $plan = Join-Path $DemoRoot "orch-plan"
-Remove-Item (Join-Path $plan "kiwi.txt") -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $plan "kiwi.txt"), (Join-Path $plan "lime.txt") -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $plan | Out-Null
 if (-not ($ReuseConfig -and (Test-Path (Join-Path $ConfigDir "settings.json")))) {
     python (Join-Path $PSScriptRoot "clone_config.py") $ConfigDir "--permission-mode=acceptEdits" ($plan -replace '\\', '/')
@@ -175,6 +179,23 @@ function Event([string]$user, [string]$channelType, [string]$text, [int]$AgeSeco
     @{ envelope_id = "env-$($script:n)"; type = "events_api"
        payload = @{ event_id = "Ev$($script:n)"; event = @{ type = "message"; user = $user; channel = "D0E2EDM"; channel_type = $channelType; text = $text; ts = $ts } } } |
         ConvertTo-Json -Depth 5 -Compress
+}
+# 받은 메시지의 버튼을 누른다(Socket Mode 의 interactive · block_actions 봉투). 누른 뒤 새로 온 답 하나.
+function Press([string]$post, [string]$actionId, [string]$user = $me, [int]$Seconds = 20) {
+    $j = $post.Substring($post.IndexOf('{')) | ConvertFrom-Json
+    $button = @($j.blocks | Where-Object { $_.type -eq 'actions' } | ForEach-Object { $_.elements } | Where-Object { $_.action_id -eq $actionId }) | Select-Object -First 1
+    if (-not $button) { return $null }
+    $script:n++
+    $ts = ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() / 1000.0).ToString("F6", [Globalization.CultureInfo]::InvariantCulture)
+    $env = @{ envelope_id = "env-$($script:n)"; type = "interactive"
+        payload = @{ type = "block_actions"; user = @{ id = $user }; channel = @{ id = "D0E2EDM" }
+            container = @{ type = "message"; message_ts = "1700000000.$($script:n)"; channel_id = "D0E2EDM" }
+            message = @{ ts = "1700000000.$($script:n)"; blocks = $j.blocks }
+            actions = @(@{ action_id = $actionId; value = $button.value; text = $button.text; action_ts = $ts }) } } |
+        ConvertTo-Json -Depth 12 -Compress
+    $before = $fake.PostsSnapshot().Count
+    $fake.Push($env)
+    if (WaitUntil { $fake.PostsSnapshot().Count -gt $before } $Seconds) { $fake.PostsSnapshot()[$before] } else { $null }
 }
 # 보낸 뒤 새로 온 답 하나(없으면 $null)
 function Ask([string]$user, [string]$channelType, [string]$text, [int]$Seconds = 15, [int]$AgeSeconds = 0) {
@@ -266,6 +287,60 @@ try {
         Check "입력: 실제로 파일이 생김" (Test-Path (Join-Path $plan "kiwi.txt")) ""
     }
 
+    # ── 말로 하기: 명령 꼴이 아니어도 알아듣는다. 글을 넣는 것은 되묻고 "네" 를 기다린다 ──
+    $post = Ask $me "im" "planner 상황 알려줘" 15
+    Check "말: 세션 이름 + 상황 → 화면 보기" ((Body $post) -match '```' -and (Body $post) -match '알아들었습니다: `보기 1`') ((Body $post) -split "`n" | Select-Object -Last 1)
+    $post = Ask $me "im" "planner 에 Reply with exactly PAPAYA-5 and nothing else" 10
+    Check "말: 지시는 되물음(바로 넣지 않음)" ((Body $post) -match '보낼까요' -and (Body $post) -match 'Reply with exactly PAPAYA-5') ((Body $post) -split "`n" | Select-Object -First 1)
+    $post = Ask $me "im" "아니" 10
+    Check "말: 아니 → 보내지 않음" ((Body $post) -match '보내지 않았습니다') (Body $post)
+    Ask $me "im" "planner 에 Reply with exactly PAPAYA-5 and nothing else" 10 | Out-Null
+    $before = $fake.PostsSnapshot().Count
+    $post = Ask $me "im" "네" 20
+    Check "말: 네 → 보냄" ((Body $post) -match '보냈습니다') ((Body $post) -split "`n" | Select-Object -First 1)
+    $done = NewPost $before '작업을 마쳤습니다[\s\S]*PAPAYA-5' 120
+    Check "말: 되물은 지시로 Claude 가 일하고 끝 알림" ($done -ne "") ($done.Substring(0, [math]::Min(200, $done.Length)))
+    $post = Ask $me "im" "네" 10
+    Check "말: 되물은 것이 없으면 네 는 하지 않음" ((Body $post) -notmatch '보냈습니다') ((Body $post) -split "`n" | Select-Object -First 1)
+
+    # ── 버튼: 확인 알림의 [승인] · 되물음의 [보내기] ──
+    function RawPost([int]$from, [string]$pattern, [int]$Seconds) {
+        WaitUntil { $script:raw = @($fake.PostsSnapshot() | Select-Object -Skip $from | Where-Object { (Body $_) -match $pattern }) | Select-Object -First 1; $null -ne $script:raw } $Seconds | Out-Null
+        $script:raw
+    }
+    $before = $fake.PostsSnapshot().Count
+    Ask $me "im" "보내기 1 Use the Bash tool to run exactly this command: python -c `"print('LIME-' + str(2*2))`" &gt; lime.txt &amp;&amp; cat lime.txt" 20 | Out-Null
+    $askPost = RawPost $before '승인 1' 120
+    $types = (@(Blocks $askPost) | ForEach-Object { $_.type }) -join ","
+    Check "버튼: 확인 알림에 승인 · 2번 · 거절 버튼" ($types -match 'actions') $types
+    if ($askPost) {
+        $updates = $fake.Updates.Count
+        $before = $fake.PostsSnapshot().Count
+        $post = Press $askPost "msm_approve"
+        Check "버튼: 승인 누름 → Enter" ((Body $post) -match '승인했습니다') ((Body $post) -split "`n" | Select-Object -First 1)
+        $ok = WaitUntil { $fake.Updates.Count -gt $updates } 5
+        $upd = if ($ok) { $fake.Updates[$updates] } else { "" }
+        $uj = if ($upd) { $upd | ConvertFrom-Json } else { $null }
+        $utypes = if ($uj) { (@($uj.blocks) | ForEach-Object { $_.type }) -join "," } else { "" }
+        Check "버튼: 누른 알림에서 버튼을 거둠(chat.update)" ($ok -and $utypes -notmatch 'actions' -and $uj.text -match '누름: 승인') "$utypes · $($uj.text)"
+        $done = NewPost $before '작업을 마쳤습니다[\s\S]*LIME-4' 120
+        Check "버튼: 승인 뒤 명령이 돌고 파일이 생김" ($done -ne "" -and (Test-Path (Join-Path $plan "lime.txt"))) ""
+        $post = Press $askPost "msm_approve" "U0OTHER999" 5
+        Check "버튼: 다른 사람이 누른 것은 하지 않음" ($null -eq $post) "$post"
+    }
+    $before = $fake.PostsSnapshot().Count
+    Ask $me "im" "planner 에 Reply with exactly GUAVA-8 and nothing else" 10 | Out-Null
+    $proposal = RawPost $before '보낼까요' 10
+    Ask $me "im" "planner 에 Reply with exactly GUAVA-8 and nothing else" 10 | Out-Null
+    $post = Press $proposal "msm_confirm" $me 10
+    Check "버튼: 지난 되물음의 보내기는 보내지 않음" ((Body $post) -match '지난 제안') ((Body $post) -split "`n" | Select-Object -First 1)
+    $proposal = RawPost ($before + 1) '보낼까요' 10
+    $before = $fake.PostsSnapshot().Count
+    $post = Press $proposal "msm_confirm"
+    Check "버튼: 보내기 누름 → 보냄" ((Body $post) -match '보냈습니다') ((Body $post) -split "`n" | Select-Object -First 1)
+    $done = NewPost $before '작업을 마쳤습니다[\s\S]*GUAVA-8' 120
+    Check "버튼: 되물은 지시로 끝 알림" ($done -ne "") ""
+
     # Slack 이 연결을 바꾸라고 하면 다시 붙고, 그 뒤에도 답한다.
     $opens = $fake.Opens
     $fake.Push('{"type":"disconnect","reason":"refresh_requested"}')
@@ -276,7 +351,7 @@ try {
     Check "다시 연결: 그 뒤에도 답함" ((Body $post) -match 'planner') (Body $post)
 
     $log = Get-Content (Join-Path $env:LOCALAPPDATA "MultiSessionManager\logs\app-$(Get-Date -Format yyyyMMdd).log") -Encoding UTF8 -ErrorAction SilentlyContinue
-    $leak = @($log | Where-Object { $_ -match 'xoxb-e2e|xapp-e2e|hunter2secret|PINEAPPLE|MANGO-7|KIWI-9' })
+    $leak = @($log | Where-Object { $_ -match 'xoxb-e2e|xapp-e2e|hunter2secret|PINEAPPLE|MANGO-7|KIWI-9|PAPAYA-5|LIME-4|GUAVA-8' })
     Check "기록: 토큰 · 메시지 글이 앱 기록에 없음" ($leak.Count -eq 0) ($leak -join " / ")
 }
 finally {

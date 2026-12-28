@@ -49,6 +49,11 @@
         <TextBlock Text="{l:T usage.heading}" FontWeight="SemiBold" Margin="0,20,0,6" />
         <CheckBox x:Name="UsageBox" Content="{l:T usage.setting}" Foreground="{StaticResource TextBrush}" />
         <TextBlock Text="{l:T usage.hint}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="20,2,0,0" />
+        <DockPanel Margin="20,8,0,0" IsEnabled="{Binding IsChecked, ElementName=UsageBox}">
+            <TextBlock Text="{l:T usage.limit.setting}" VerticalAlignment="Center" Margin="0,0,8,0" />
+            <ComboBox x:Name="UsageLimitBox" Width="110" HorizontalAlignment="Left" AutomationProperties.Name="{l:T usage.limit.setting}" />
+        </DockPanel>
+        <TextBlock Text="{l:T usage.limit.hint}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="20,2,0,0" />
 
         <TextBlock Text="{l:T tray.heading}" FontWeight="SemiBold" Margin="0,20,0,6" />
         <CheckBox x:Name="TrayMinBox" Content="{l:T tray.minimize}" Foreground="{StaticResource TextBrush}" />

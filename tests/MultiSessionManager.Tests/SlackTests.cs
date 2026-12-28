@@ -105,6 +105,103 @@ public sealed class SlackTests
         Assert.Equal(1, SlackReplies.FindForAnswer([V(1, false), V(2, true)], "1")?.Number);
     }
 
+    private static readonly SlackSessionView[] Natural =
+    [
+        new(1, "s1", "게임개발", "작업 중", "Claude", "game-dev"),
+        new(2, "s2", "planner", "입력 대기", "Codex", "plan"),
+        new(3, "s3", "블로그", "확인 필요", "Claude", "blog", true),
+    ];
+
+    [Theory]
+    [InlineData("게임개발의 작업 상황을 알려줘", SlackCommandKind.Show, "1")]
+    [InlineData("planner 어때?", SlackCommandKind.Show, "2")]
+    [InlineData("3번 화면 보여줘", SlackCommandKind.Show, "3")]
+    [InlineData("game-dev", SlackCommandKind.Show, "1")]
+    [InlineData("다들 뭐 해?", SlackCommandKind.List, "")]
+    [InlineData("세션 목록 보여줘", SlackCommandKind.List, "")]
+    [InlineData("승인해줘", SlackCommandKind.Approve, "")]
+    [InlineData("블로그 승인해 줘", SlackCommandKind.Approve, "3")]
+    [InlineData("3번 거절", SlackCommandKind.Deny, "3")]
+    [InlineData("planner 멈춰", SlackCommandKind.Stop, "2")]
+    [InlineData("how is planner doing", SlackCommandKind.Show, "2")]
+    [InlineData("사용법 알려줘", SlackCommandKind.Help, "")]
+    [InlineData("what's everyone doing?", SlackCommandKind.List, "")]
+    [InlineData("#3 deny", SlackCommandKind.Deny, "3")]
+    [InlineData("stop planner", SlackCommandKind.Stop, "2")]
+    public void Understands_plain_words(string text, SlackCommandKind kind, string target)
+    {
+        var g = SlackIntent.Guess(text, Natural);
+        Assert.NotNull(g);
+        Assert.Equal(kind, g!.Command.Kind);
+        Assert.Equal(target, g.Command.Argument);
+        Assert.False(g.Propose);
+    }
+
+    [Theory]
+    [InlineData("게임개발에 테스트 돌리고 결과 정리해 줘", "1", "테스트 돌리고 결과 정리해 줘")]
+    [InlineData("3번에 README 오타 고쳐 줘", "3", "README 오타 고쳐 줘")]
+    [InlineData("planner 이거 마무리해 줘", "2", "이거 마무리해 줘")]
+    [InlineData("planner 에 Reply with PAPAYA", "2", "Reply with PAPAYA")]
+    [InlineData("session 2: run the tests", "2", "run the tests")]
+    [InlineData("오늘 일정을 planner 에 정리해 달라고 해", "2", "오늘 일정을 planner 에 정리해 달라고 해")]
+    public void Instructions_are_proposed_not_sent(string text, string target, string body)
+    {
+        var g = SlackIntent.Guess(text, Natural);
+        Assert.NotNull(g);
+        Assert.Equal(SlackCommandKind.Send, g!.Command.Kind);
+        Assert.True(g.Propose);
+        Assert.Equal(target, g.Command.Argument);
+        Assert.Equal(body, g.Command.Text);
+    }
+
+    [Theory]
+    [InlineData("안녕")]
+    [InlineData("오늘 날씨 좋다")]
+    [InlineData("install all the things")]
+    public void Unrelated_words_are_not_guessed(string text) => Assert.Null(SlackIntent.Guess(text, Natural));
+
+    [Fact]
+    public void Long_text_with_approve_word_is_an_instruction()
+    {
+        var g = SlackIntent.Guess("planner 에 승인 절차 문서를 새로 쓰고 표로 정리해 달라고 전해 줘", Natural);
+        Assert.Equal(SlackCommandKind.Send, g!.Command.Kind);
+    }
+
+    [Fact]
+    public void Same_length_names_are_ambiguous()
+    {
+        SlackSessionView[] two = [new(1, "a", "alpha", "", "Claude", "x1"), new(2, "b", "alpha", "", "Codex", "x2")];
+        Assert.Null(SlackIntent.Guess("alpha 테스트 돌려 줘", two));
+    }
+
+    [Theory]
+    [InlineData("네", true)]
+    [InlineData("응!", true)]
+    [InlineData("yes", true)]
+    [InlineData("ㅇㅇ", true)]
+    [InlineData("네 근데 잠깐", false)]
+    [InlineData("아니", false)]
+    public void Confirm_words(string text, bool confirm) => Assert.Equal(confirm, SlackIntent.IsConfirm(text));
+
+    [Fact]
+    public void Proposal_text_formats()
+    {
+        var v = Natural[1];
+        var text = SlackReplies.Propose(v, "a > b");
+        Assert.Contains("planner", text);
+        Assert.Contains("&gt; a &gt; b", text);
+        Assert.Equal(3, SlackBlocks.Propose(v, "x").Count);
+    }
+
+    [Fact]
+    public void Guess_is_echoed_as_a_command()
+    {
+        Assert.Equal("보기 3", SlackReplies.Echo(new SlackCommand(SlackCommandKind.Show, "3")));
+        var post = SlackReplies.WithGuess(new SlackPost("x", new System.Text.Json.Nodes.JsonArray()), "보기 3");
+        Assert.Contains("`보기 3`", post.Text);
+        Assert.Single(post.Blocks!);
+    }
+
     [Fact]
     public void Message_age_from_ts()
     {
@@ -122,6 +219,84 @@ public sealed class SlackTests
     {
         var json = """{"type":"events_api","envelope_id":"e","payload":{"event_id":"Ev","event":{"type":"message","user":"U1","channel":"D1","channel_type":"im","text":"hi","ts":"1700000000.000100"}}}""";
         Assert.Equal("1700000000.000100", SlackEnvelope.Parse(json)?.Message?.Ts);
+    }
+
+    private const string ButtonJson = """
+        {"type":"interactive","envelope_id":"e2","payload":{"type":"block_actions","user":{"id":"U1"},
+         "channel":{"id":"D1"},"container":{"type":"message","message_ts":"1700000000.000200","channel_id":"D1"},
+         "message":{"ts":"1700000000.000200","blocks":[{"type":"section","text":{"type":"mrkdwn","text":"x"}},{"type":"actions","elements":[]}]},
+         "actions":[{"action_id":"msm_approve","value":"승인 id:s3","text":{"type":"plain_text","text":"승인"},"action_ts":"1700000001.5"}]}}
+        """;
+
+    [Fact]
+    public void Button_press_becomes_a_message()
+    {
+        var m = SlackEnvelope.Parse(ButtonJson)!.Message!;
+        Assert.Equal("U1", m.User);
+        Assert.Equal("im", m.ChannelType);
+        Assert.Equal("승인 id:s3", m.Text);
+        Assert.Equal("1700000001.5", m.Ts);
+        Assert.Equal("승인", m.Button!.Label);
+        Assert.Equal("1700000000.000200", m.Button.MessageTs);
+        Assert.Equal(2, m.Button.Blocks!.Count);
+        Assert.True(SlackReplies.Accept(m, "U1"));
+    }
+
+    [Fact]
+    public void Button_outside_a_dm_is_not_accepted()
+    {
+        var m = SlackEnvelope.Parse(ButtonJson.Replace("\"D1\"", "\"C1\""))!.Message!;
+        Assert.False(SlackReplies.Accept(m, "U1"));
+    }
+
+    [Fact]
+    public void Button_values_find_the_session_by_id()
+    {
+        var c = SlackCommand.Parse("선택 id:s3 2");
+        Assert.Equal(SlackCommandKind.Pick, c.Kind);
+        Assert.Equal(3, SlackReplies.FindForAnswer(Natural, c.Argument)?.Number);
+        Assert.Equal("2", c.Text);
+        Assert.Null(SlackReplies.Find(Natural, "id:nope"));
+    }
+
+    [Fact]
+    public void Approval_notice_has_buttons_only_when_asked()
+    {
+        var v = Natural[2];
+        var with = SlackBlocks.Notice(v, MultiSessionManager.Agents.AgentActivity.NeedsInput, "확인", "screen", 5, answerHint: true, buttons: true);
+        var actions = with.OfType<JsonObject>().Single(b => (string?)b["type"] == "actions");
+        var values = actions["elements"]!.AsArray().Select(e => (string?)e!["value"]).ToList();
+        Assert.Equal(["승인 id:s3", "선택 id:s3 2", "거절 id:s3"], values);
+        Assert.DoesNotContain(SlackBlocks.Notice(v, MultiSessionManager.Agents.AgentActivity.NeedsInput, "확인", "screen", 5, true, buttons: false),
+            b => (string?)b!["type"] == "actions");
+        Assert.DoesNotContain(SlackBlocks.Notice(v, MultiSessionManager.Agents.AgentActivity.Waiting, "끝", "screen", 5, false, buttons: true),
+            b => (string?)b!["type"] == "actions");
+    }
+
+    [Fact]
+    public void Pressed_message_drops_buttons_and_says_what_was_pressed()
+    {
+        var m = SlackEnvelope.Parse(ButtonJson)!.Message!;
+        var blocks = SlackBlocks.Pressed(m.Button!.Blocks, "승인");
+        Assert.DoesNotContain(blocks, b => (string?)b!["type"] == "actions");
+        Assert.Equal("context", (string?)blocks[^1]!["type"]);
+    }
+
+    [Fact]
+    public void Proposal_buttons_carry_the_nonce()
+    {
+        var blocks = SlackBlocks.Propose(Natural[1], "x", "ABC123");
+        var values = blocks.OfType<JsonObject>().Single(b => (string?)b["type"] == "actions")["elements"]!.AsArray()
+            .Select(e => (string?)e!["value"]).ToList();
+        Assert.Equal(["confirm:ABC123", "cancel:ABC123"], values);
+        Assert.DoesNotContain(SlackBlocks.Propose(Natural[1], "x"), b => (string?)b!["type"] == "actions");
+    }
+
+    [Fact]
+    public void Manifest_turns_on_interactivity()
+    {
+        var m = JsonNode.Parse(SlackOptions.Manifest)!;
+        Assert.True((bool)m["settings"]!["interactivity"]!["is_enabled"]!);
     }
 
     private static readonly SlackSessionView[] Views =

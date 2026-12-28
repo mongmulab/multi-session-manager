@@ -134,6 +134,7 @@ public partial class MainWindow : Window
                 _delegator.AutoStopped += OnAutoStopped;
                 _delegator.ConfirmReturn += (s, job) => _ = ShowReviewResultAsync(s, job, fromAuto: true);
                 _delegator.Changed += UpdateDelegateStatus;
+                _delegator.ReviewerFilter = name => Usage.UsageGuard.FilterReviewers(name, kind => UsageLimitFor(kind) is not null);
             }
             catch (System.ComponentModel.Win32Exception ex)
             {
@@ -144,7 +145,8 @@ public partial class MainWindow : Window
                 s => Delegation.Delegator.CanReturn(s) && _delegator?.IsAuto(s) != true,
                 (s, text) => s.PasteAndSubmitAsync(text, TimeSpan.FromMilliseconds(400)));
             _relay.Sent += (from, to, _) => SetStatus(Loc.F("relay.statusSent", from.Title, to.Title));
-            _chains = new Delegation.ChainRunner(_relay, Find);
+            _relay.LimitNote = UsageLimitNote;
+            _chains = new Delegation.ChainRunner(_relay, Find) { LimitNote = UsageLimitNote };
             _chains.StepStarted += OnChainStep;
             _chains.Finished += OnChainFinished;
             WireBridge();
@@ -1563,6 +1565,13 @@ public partial class MainWindow : Window
         b.Freeze();
         return b;
     }
+
+    /// <summary>이 CLI 가 정한 비율 이상 한도를 썼으면 그 창. 사용량 표시가 꺼져 있으면(값을 모으지 않으면) 늘 null.</summary>
+    private Usage.UsageLimit? UsageLimitFor(string agent) =>
+        App.Settings.ShowUsage ? Usage.UsageGuard.Over(_usage.For(agent.ToLowerInvariant()), App.Settings.UsageLimitPercent, DateTimeOffset.Now) : null;
+
+    private string? UsageLimitNote(Session session) =>
+        UsageLimitFor(session.Record.Agent) is { } limit ? Usage.UsageGuard.Note(limit, DateTimeOffset.Now) : null;
 
     private void UpdateUsage()
     {

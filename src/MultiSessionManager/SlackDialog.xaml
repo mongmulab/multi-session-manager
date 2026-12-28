@@ -42,6 +42,9 @@
         <CheckBox x:Name="WhenLookingBox" Content="{l:T slack.whenLooking}" Foreground="{StaticResource TextBrush}" Margin="0,6,0,0" />
         <CheckBox x:Name="AllowInputBox" Content="{l:T slack.allowInput}" Foreground="{StaticResource TextBrush}" Margin="0,6,0,0" />
         <TextBlock Text="{l:T slack.allowInputWarn}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="20,2,0,0" />
+        <CheckBox x:Name="ButtonsBox" Content="{l:T slack.buttons}" Foreground="{StaticResource TextBrush}" Margin="20,6,0,0"
+                  IsEnabled="{Binding IsChecked, ElementName=AllowInputBox}" />
+        <TextBlock Text="{l:T slack.buttonsHint}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="40,2,0,0" />
 
         <TextBlock Text="{l:T slack.commandsHeading}" FontWeight="SemiBold" Margin="0,16,0,4" />
         <TextBlock Text="{l:T slack.commands}" TextWrapping="Wrap" LineHeight="20" />
