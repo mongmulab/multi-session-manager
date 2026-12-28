@@ -34,9 +34,8 @@ public class PseudoConsoleProcessTests
     private static (PseudoConsoleProcess, Capture) Start(PtyStartInfo info, ProcessJob? job = null)
     {
         var cap = new Capture();
-        var p = PseudoConsoleProcess.Start(info, job);
-        p.Output += cap.Add;
-        p.Exited += code => cap.Exit.TrySetResult(code);
+        // 이벤트는 시작한 뒤에 걸면 빠른 명령(echo)의 출력을 놓칠 수 있다. 시작할 때 넘긴다.
+        var p = PseudoConsoleProcess.Start(info, job, cap.Add, code => cap.Exit.TrySetResult(code));
         return (p, cap);
     }
 
