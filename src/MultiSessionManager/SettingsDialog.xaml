@@ -150,6 +150,8 @@
                     <TextBlock Text="{l:T dset.sessionPerHour}" VerticalAlignment="Center" />
                     <ComboBox x:Name="SessionPerHourBox" Grid.Column="1" Margin="0,2" AutomationProperties.Name="{l:T dset.sessionPerHour}" />
                 </Grid>
+                <CheckBox x:Name="BoardWorktreesBox" Content="{l:T dset.boardWorktrees}" Foreground="{StaticResource TextBrush}" Margin="0,6,0,0" />
+                <TextBlock Text="{l:T dset.boardWorktreesHint}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="20,2,0,0" />
             </StackPanel>
 
             <TextBlock Text="{l:T dset.reposHeading}" FontWeight="SemiBold" Margin="0,14,0,2" />

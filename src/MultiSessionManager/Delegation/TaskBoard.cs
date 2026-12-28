@@ -24,7 +24,21 @@ public sealed class BoardTask
     public string? Result { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
+
+    /// <summary>이 일만을 위해 만든 작업 트리(board_assign 의 new_session). 저장소 맨 위 · 폴더 · 브랜치.</summary>
+    public string? Root { get; set; }
+    public string? Folder { get; set; }
+    public string? Branch { get; set; }
+    /// <summary>작업 트리를 지웠다(창의 [작업 트리 지우기]).</summary>
+    public bool WorktreeRemoved { get; set; }
+
+    public bool HasWorktree => Folder is not null && !WorktreeRemoved;
+
+    public string? MergeCommand => Root is null || Branch is null ? null : $"git -C \"{Root}\" merge {Branch}";
 }
+
+/// <summary>앱이 만든 작업 트리와 그 안의 새 세션.</summary>
+public sealed record BoardSpawn(Session Session, string Root, string Folder, string Branch);
 
 /// <summary>
 /// 세션들이 함께 보는 작업판. 에이전트가 MCP 도구(board_add · board_list · board_assign · board_update)로 일을 올리고,
@@ -50,6 +64,13 @@ public sealed class TaskBoard
     private readonly List<TaskCompletionSource> _waiters = [];
 
     public Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.Now;
+
+    /// <summary>
+    /// board_assign 의 new_session: 맡기는 세션의 저장소에 이 일의 작업 트리와 새 세션(그 CLI)을 만든다(앱이 준다).
+    /// 확인 · 한도 · 개수 제한도 여기서 본다. 실패하면 Error.
+    /// 인자: 맡기는 세션 · 일 · CLI · 요청 글 · 첫 입력 만들기(세션 · 브랜치를 받는다. 세션을 만든 바로 그 자리에서 불러 첫 입력으로 준다. null 이면 세션 · 작업 트리를 거둔다).
+    /// </summary>
+    public Func<Session, BoardTask, string, string, Func<Session, string, string?>, Task<(BoardSpawn? Spawn, string? Error)>>? Spawn { get; set; }
 
     /// <summary>판이 바뀌었다(창 · 상태줄 갱신용).</summary>
     public event Action? Changed;
@@ -81,7 +102,9 @@ public sealed class TaskBoard
             {
                 AddTool => Add(from.Title, Text(arguments, "title", MaxTitleChars + 1), Text(arguments, "detail", MaxDetailChars + 1)),
                 ListTool => (await ListAsync(Wait(arguments)), false),
-                AssignTool => await AssignAsync(from, Text(arguments, "task_id", 50), Text(arguments, "session", 200), confirm),
+                AssignTool => Text(arguments, "new_session", 20) is { Length: > 0 } agent
+                    ? await AssignNewAsync(from, Text(arguments, "task_id", 50), agent)
+                    : await AssignAsync(from, Text(arguments, "task_id", 50), Text(arguments, "session", 200), confirm),
                 UpdateTool => Update(Text(arguments, "task_id", 50), Text(arguments, "status", 20), Text(arguments, "note", MaxDetailChars + 1)),
                 _ => ("Unknown tool: " + tool, true),
             };
@@ -137,6 +160,7 @@ public sealed class TaskBoard
         {
             sb.Append('\n').Append(t.Id).Append(" · ").Append(StatusText(t.Status)).Append(" · ").Append(t.Title);
             if (t.AssigneeTitle is not null) sb.Append(" · ").Append(Loc.F("board.assignee", t.AssigneeTitle));
+            if (t.Branch is not null) sb.Append('\n').Append("  ").Append(t.WorktreeRemoved ? Loc.F("board.worktreeGone", t.Branch) : Loc.F("board.worktreeLine", t.Folder ?? "", t.Branch));
             if (t.Detail.Length > 0) sb.Append('\n').Append("  ").Append(Loc.T("board.detail")).Append(' ').Append(t.Detail.Replace("\n", "\n  "));
             if (t.Result is not null) sb.Append('\n').Append("  ").Append(Loc.T("board.result")).Append(' ').Append(t.Result.Replace("\n", "\n  "));
         }
@@ -160,6 +184,53 @@ public sealed class TaskBoard
         AppLog.Info($"작업판 맡김 {task.Id} → {request.ToId} {request.Id}");
         Save();
         return (Loc.F("board.assigned", task.Id, request.ToTitle, request.Id), false);
+    }
+
+    /// <summary>이 일의 작업 트리 · 새 세션을 만들어 맡긴다. 그 세션의 첫 입력이 요청이다.</summary>
+    private async Task<(string, bool)> AssignNewAsync(Session from, string id, string agent)
+    {
+        if (Find(id) is not { } task) return (Loc.F("board.unknown", id), true);
+        if (task.Status == BoardStatus.Doing) return (Loc.F("board.alreadyDoing", task.Id, task.AssigneeTitle ?? ""), true);
+        if (task.Status == BoardStatus.Done) return (Loc.F("board.alreadyDone", task.Id), true);
+        if (Spawn is null) return (Loc.T("board.worktreeOff"), true);
+        if (_relay.CheckReserve(from) is { } refused) return (refused, true);
+        var message = task.Title + (task.Detail.Length > 0 ? "\n\n" + task.Detail : "");
+        RelayRequest? request = null;
+        string? refusal = null;
+        var (spawn, error) = await Spawn(from, task, agent.Trim().ToLowerInvariant(), message, (session, branch) =>
+        {
+            var (text, failed, r) = _relay.Reserve(from, session, message + "\n\n" + Loc.F("board.worktreeTail", branch), Loc.F("board.label", task.Id));
+            if (failed || r is null) { refusal = text; return null; }
+            request = r;
+            return text;
+        });
+        if (spawn is null || request is null) return (refusal ?? error ?? Loc.T("board.worktreeOff"), true);
+        task.Status = BoardStatus.Doing;
+        task.AssigneeId = spawn.Session.Id;
+        task.AssigneeTitle = spawn.Session.Title;
+        task.RequestId = request.Id;
+        task.Result = null;
+        task.Root = spawn.Root;
+        task.Folder = spawn.Folder;
+        task.Branch = spawn.Branch;
+        task.WorktreeRemoved = false;
+        task.UpdatedAt = Now();
+        AppLog.Info($"작업판 맡김(작업 트리) {task.Id} → {spawn.Session.Id} {spawn.Branch} {request.Id}");
+        Save();
+        return (Loc.F("board.assignedNew", task.Id, spawn.Session.Title, spawn.Branch, request.Id), false);
+    }
+
+    /// <summary>작업 트리가 떠 있는(지우지 않은) 일 가운데 아직 진행 중인 것의 수.</summary>
+    public int OpenWorktrees => _tasks.Count(t => t.HasWorktree && t.Status == BoardStatus.Doing);
+
+    public BoardTask? Get(string id) => Find(id);
+
+    public void MarkWorktreeRemoved(string id)
+    {
+        if (Find(id) is not { } task) return;
+        task.WorktreeRemoved = true;
+        task.UpdatedAt = Now();
+        Save();
     }
 
     public (string, bool) Update(string id, string status, string note)

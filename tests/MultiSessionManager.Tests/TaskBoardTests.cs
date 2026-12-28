@@ -157,6 +157,105 @@ public sealed class TaskBoardTests
         }
     }
 
+    private static void FakeSpawn(Rig rig, List<string> prompts, Func<string?>? refuse = null) =>
+        rig.Board.Spawn = (from, task, agent, message, promptFor) =>
+        {
+            if (refuse?.Invoke() is { } why) return Task.FromResult<(BoardSpawn?, string?)>((null, why));
+            var s = rig.Add($"repo · {task.Id} · {agent}", agent);
+            var branch = "msm/board-" + task.Id[2..];
+            if (promptFor(s, branch) is not { } prompt) { rig.Sessions.Remove(s); return Task.FromResult<(BoardSpawn?, string?)>((null, null)); }
+            prompts.Add(prompt);
+            return Task.FromResult<(BoardSpawn?, string?)>((new BoardSpawn(s, @"D:\w\repo", @"D:\w\repo-worktrees\board-" + task.Id[2..], branch), null));
+        };
+
+    [Fact]
+    public async Task New_session_gets_its_own_worktree_and_the_task_as_first_prompt()
+    {
+        var rig = new Rig();
+        var prompts = new List<string>();
+        FakeSpawn(rig, prompts);
+        var id = await rig.AddTask("add a parser", "src/Parser.cs");
+        var (text, error) = await rig.Call(rig.Planner, TaskBoard.AssignTool, new JsonObject { ["task_id"] = id, ["new_session"] = "Codex" });
+        Assert.False(error, text);
+        Assert.Empty(rig.Delivered); // 붙여 넣지 않고 첫 입력으로 준다
+        var prompt = Assert.Single(prompts);
+        Assert.Contains("add a parser", prompt);
+        Assert.Contains("msm/board-" + id[2..], prompt);
+        Assert.Contains(id, prompt);
+        var task = rig.Board.Tasks[0];
+        Assert.Equal(BoardStatus.Doing, task.Status);
+        Assert.Equal("msm/board-" + id[2..], task.Branch);
+        Assert.True(task.HasWorktree);
+        Assert.Equal(1, rig.Board.OpenWorktrees);
+        Assert.Contains("merge msm/board-" + id[2..], task.MergeCommand);
+        Assert.Contains("msm/board-", rig.Board.Describe());
+
+        var worker = rig.Sessions.Last();
+        // 새 세션이 처음 뜰 때(StartSession 이 Forget 을 부른다) 첫 입력 요청이 지워지면 안 된다. 다시 시작하면 지운다.
+        rig.Relay.Forget(worker, starting: true);
+        Assert.Equal(BoardStatus.Doing, task.Status);
+        var requestId = System.Text.RegularExpressions.Regex.Match(prompt, @"r-[0-9a-f]{8}").Value;
+        var (answer, aerr) = await rig.Relay.HandleAsync(worker, SessionRelay.AnswerTool,
+            new JsonObject { ["request_id"] = requestId, ["answer"] = "committed parser" }, (_, _, _) => Task.FromResult(true));
+        Assert.False(aerr, answer);
+        Assert.Equal(BoardStatus.Done, task.Status);
+        Assert.Equal("committed parser", task.Result);
+        Assert.Equal(0, rig.Board.OpenWorktrees);
+
+        // 한 번 뜬 뒤에 다시 시작하면 보통 요청처럼 닫힌다.
+        var id2 = await rig.AddTask("second");
+        await rig.Call(rig.Planner, TaskBoard.AssignTool, new JsonObject { ["task_id"] = id2, ["new_session"] = "claude" });
+        var w2 = rig.Sessions.Last();
+        rig.Relay.Forget(w2, starting: true);
+        rig.Relay.Forget(w2, starting: true);
+        Assert.Equal(BoardStatus.Blocked, rig.Board.Get(id2)!.Status);
+
+        rig.Board.MarkWorktreeRemoved(id);
+        Assert.False(task.HasWorktree);
+        Assert.Contains("msm/board-" + id[2..], rig.Board.Describe());
+    }
+
+    [Fact]
+    public async Task New_session_refusals_leave_the_task_todo()
+    {
+        var rig = new Rig();
+        var prompts = new List<string>();
+        var id = await rig.AddTask("x");
+        Assert.True((await rig.Call(rig.Planner, TaskBoard.AssignTool, new JsonObject { ["task_id"] = id, ["new_session"] = "claude" })).IsError); // 앱이 안 줌(꺼짐)
+        FakeSpawn(rig, prompts, () => "not a repo");
+        var (text, error) = await rig.Call(rig.Planner, TaskBoard.AssignTool, new JsonObject { ["task_id"] = id, ["new_session"] = "claude" });
+        Assert.True(error);
+        Assert.Equal("not a repo", text);
+        rig.Settings.Delegate.SessionTool = false;
+        FakeSpawn(rig, prompts);
+        Assert.True((await rig.Call(rig.Planner, TaskBoard.AssignTool, new JsonObject { ["task_id"] = id, ["new_session"] = "claude" })).IsError);
+        Assert.Empty(prompts);
+        Assert.Equal(2, rig.Sessions.Count); // 세션을 만들지 않았다
+        Assert.Equal(BoardStatus.Todo, rig.Board.Tasks[0].Status);
+        Assert.Null(rig.Board.Tasks[0].Branch);
+    }
+
+    [Fact]
+    public async Task Worktree_info_survives_a_restart()
+    {
+        var file = Path.Combine(Path.GetTempPath(), "msm-board-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var rig = new Rig(file);
+            FakeSpawn(rig, []);
+            var id = await rig.AddTask("y");
+            await rig.Call(rig.Planner, TaskBoard.AssignTool, new JsonObject { ["task_id"] = id, ["new_session"] = "claude" });
+            var t = new Rig(file).Board.Tasks.Single();
+            Assert.Equal(BoardStatus.Blocked, t.Status);
+            Assert.True(t.HasWorktree);
+            Assert.NotNull(t.MergeCommand);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
     [Fact]
     public void Board_tools_are_offered_with_the_session_tools()
     {

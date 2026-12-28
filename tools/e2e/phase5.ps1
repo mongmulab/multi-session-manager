@@ -8,12 +8,14 @@
     [switch]$SkipChain,
     [switch]$SkipContest,
     [switch]$SkipBoard,
+    [switch]$SkipWorktrees,
     [switch]$ReuseConfig  # 앞에서 만든 시험 설정을 그대로 쓴다(복사에 10분쯤 걸린다)
 )
 # 5단계 E2E: 세션 오케스트레이션(0.14) 세 가지를 실제 앱 화면으로 끝까지 돌린다.
 #  A. 세션끼리 일 넘기기: planner 칸의 Claude 가 list_sessions → ask_session(권한 확인 · 앱 확인 창) → worker 가 answer_request → get_answer
 #  B. 작업 사슬: 저장해 둔 2단계 사슬을 사슬 창에서 시작 → worker 391 → planner 400
 #  C. 비교 실행: race 저장소에서 Claude · Codex 로 비교 실행 → 둘 다 끝남 → 교차 리뷰(저장소 허락) → Claude 고르기
+#  E. 작업판 작업 트리: planner(git 저장소)가 일 둘을 new_session 으로 맡김 → 일마다 작업 트리 · 새 Claude 세션 → 각자 커밋 → 끝남 → 창에서 합치는 명령 · 작업 트리 지우기
 #  D. 작업판 · 나눠 맡기기: 작업판 창에서 planner 에 목표 → board_add · board_assign → worker 답 → 작업판에 끝남 · 결과 → planner 가 모아 보고
 # Claude 는 시험용 설정(acceptEdits, Haiku). Codex 는 사용자 설정 그대로라, 끝나면 시험이 만든 Codex 대화 · 신뢰 항목을 지운다.
 $ErrorActionPreference = "Stop"
@@ -41,12 +43,21 @@ $work = Join-Path $DemoRoot "orch-work"
 $race = Join-Path $DemoRoot "race"
 $raceTrees = Join-Path $DemoRoot "race-worktrees"
 $contestName = "e2e"
-foreach ($d in @($race, $raceTrees)) { if (Test-Path $d) { Remove-Item -Recurse -Force $d } }
+$planTrees = Join-Path $DemoRoot "orch-plan-worktrees"
+foreach ($d in @($race, $raceTrees, $planTrees)) { if (Test-Path $d) { Remove-Item -Recurse -Force $d } }
+if (Test-Path (Join-Path $plan ".git")) { Remove-Item -Recurse -Force (Join-Path $plan ".git") }
 foreach ($d in @($plan, $work, $race)) { New-Item -ItemType Directory -Force $d | Out-Null }
 git -C $race init -q -b main
 Set-Content (Join-Path $race "README.md") "race demo" -Encoding utf8
 git -C $race add -A
 git -C $race -c user.name=e2e -c user.email=e2e@example.invalid commit -q -m init
+# E 를 위해 planner 폴더도 저장소로 둔다(작업판 작업 트리는 맡기는 세션의 저장소 옆에 생긴다).
+git -C $plan init -q -b main
+git -C $plan config user.name e2e
+git -C $plan config user.email e2e@example.invalid
+Set-Content (Join-Path $plan "README.md") "board demo" -Encoding utf8
+git -C $plan add README.md
+git -C $plan commit -q -m init
 $trusted = @($plan, $work, $race, (Join-Path $raceTrees "$contestName-claude"))
 if (-not ($ReuseConfig -and (Test-Path (Join-Path $ConfigDir "settings.json")))) {
     python (Join-Path $PSScriptRoot "clone_config.py") $ConfigDir "--permission-mode=acceptEdits" @($trusted | ForEach-Object { $_ -replace '\\', '/' })
@@ -88,7 +99,7 @@ $chain = @{
 }
 @{
     Language = "ko"; WelcomeShown = $true; ShowUsage = $false; AgyPluginAsked = $true
-    Delegate = @{ SessionTool = $true; SessionToolConfirm = $true; SessionMaxPerHour = 10 }
+    Delegate = @{ SessionTool = $true; SessionToolConfirm = $true; SessionMaxPerHour = 10; BoardWorktrees = $true }
     Chains = @($chain)
 } | ConvertTo-Json -Depth 6 | Set-Content $settingsFile -Encoding utf8
 
@@ -417,6 +428,75 @@ try {
         Check "정리: 상태줄 비교 실행 표시가 사라짐" (-not (BarButton "ContestStatus")) "상태줄 '$(BarButton "ContestStatus")'"
         Save-MsmShot $app (Join-Path $OutDir "p5_c4_cleaned.png")
     }
+
+    # ── E. 작업판 작업 트리 (마지막: 새 세션이 칸을 차지한다) ──
+    if (-not $SkipWorktrees) {
+        Remove-Item $boardFile -ErrorAction SilentlyContinue
+        AppMenu "작업판…"
+        $bw = WindowWith "GoalBox" 10
+        Check "작업 트리: 작업판 창 · 작업 트리 칸이 켜져 있음" ($bw -and (ById $bw "WorktreeBox").GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On') ""
+        if ($bw) {
+            (ById $bw "GoalBox").GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue(
+                "In this repository, create two files as two separate tasks: alpha.txt containing the single line alpha, and beta.txt containing the single line beta. Give each task its own worktree and a new claude session.")
+            Press (Buttons $bw "나눠 맡기기" | Select-Object -Last 1)
+            $script:spawnDialogs = 0; $script:answered = @{}
+            $tasksNow = { if (Test-Path $boardFile) { @(Get-Content $boardFile -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ }) } else { @() } }
+            $ok = WaitUntil {
+                $t = & $tasksNow
+                $t.Count -ge 2 -and @($t | Where-Object { $_.Branch -and $_.Status -eq 2 }).Count -ge 2
+            } 720 {
+                if ((Status "planner") -match '확인 필요') { Send "s0" @("wait:500", "key:Enter"); Start-Sleep -Seconds 2 }
+                foreach ($w in Windows) {
+                    $b = Buttons $w "만들고 맡기기"
+                    if ($b.Count) { Press $b[0]; $script:spawnDialogs++; Start-Sleep -Seconds 2; break }
+                    $b = Buttons $w "넣기"
+                    if ($b.Count) { Press $b[0]; Start-Sleep -Seconds 1; break }
+                }
+                # 새 세션: 처음 여는 폴더의 신뢰 질문 · 커밋 같은 명령 허락에 Enter.
+                foreach ($t in (& $tasksNow | Where-Object { $_.AssigneeId -and $_.Branch -and $_.Status -eq 1 })) {
+                    $tail = Text $t.AssigneeId
+                    $tail = $tail.Substring([math]::Max(0, $tail.Length - 1200))
+                    $asking = ((Status $t.AssigneeTitle) -match '확인 필요') -or ($tail -match 'trust\s*the\s*files|Do\s*you\s*trust|Yes,\s*I\s*trust|Yes,\s*proceed')
+                    if ($asking) {
+                        $sig = "$($t.AssigneeId)/" + $tail.GetHashCode()
+                        if (-not $script:answered.ContainsKey($sig)) { $script:answered[$sig] = 1; Send $t.AssigneeId @("key:Enter", "wait:300"); Start-Sleep -Seconds 2 }
+                    }
+                }
+            }
+            $tasks = & $tasksNow
+            $summary = ($tasks | ForEach-Object { "$($_.Id) $($_.Status) $($_.Branch) [$("$($_.Result)".Substring(0, [math]::Min(60, "$($_.Result)".Length)))]" }) -join " // "
+            Check "작업 트리: 확인 창(만들고 맡기기)을 일마다 한 번" ($script:spawnDialogs -eq 2) "$($script:spawnDialogs)번"
+            Check "작업 트리: 일 둘이 각자 작업 트리에서 끝남" $ok $summary
+            $branches = @(git -C $plan branch --list "msm/board-*" | ForEach-Object { $_.Trim(' ', '*', '+') })
+            Check "작업 트리: 일마다 브랜치 msm/board-… 하나씩(다시 맡긴 것 없음)" ($branches.Count -eq 2) ($branches -join ", ")
+            $alpha = $tasks | Where-Object { $_.Folder -and (Test-Path (Join-Path $_.Folder "alpha.txt")) } | Select-Object -First 1
+            $beta = $tasks | Where-Object { $_.Folder -and (Test-Path (Join-Path $_.Folder "beta.txt")) } | Select-Object -First 1
+            Check "작업 트리: alpha · beta 가 서로 다른 작업 트리에" ($alpha -and $beta -and $alpha.Id -ne $beta.Id) (($tasks | ForEach-Object { "$($_.Folder): " + ((Get-ChildItem $_.Folder -Name -ErrorAction SilentlyContinue) -join ",") }) -join " // ")
+            Check "작업 트리: 원래 폴더는 그대로" (-not (Test-Path (Join-Path $plan "alpha.txt")) -and -not (Test-Path (Join-Path $plan "beta.txt"))) ""
+            $committed = @($branches | Where-Object { [int](git -C $plan rev-list --count "main..$_") -ge 1 })
+            Check "작업 트리: 각 브랜치에 커밋" ($committed.Count -ge 2) (($branches | ForEach-Object { "$_=" + (git -C $plan rev-list --count "main..$_") }) -join ", ")
+            Save-MsmShot $app (Join-Path $OutDir "p5_e_worktrees.png")
+
+            # 창: 일을 골라 합치는 명령 복사 · 작업 트리 지우기
+            $first = $tasks | Where-Object { $_.Branch } | Select-Object -First 1
+            $items = @($bw.FindAll($Tree::Descendants, (Cond $UIA::ControlTypeProperty ([System.Windows.Automation.ControlType]::ListItem))))
+            $item = $items | Where-Object { (AllText $_) -match $first.Id } | Select-Object -First 1
+            if ($item) { $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 500 }
+            Press (ById $bw "MergeButton"); Start-Sleep -Seconds 1
+            $clip = Get-Clipboard -Raw
+            Check "작업 트리: 합치는 명령이 클립보드에" ("$clip" -match [regex]::Escape("merge $($first.Branch)")) "$clip"
+            Press (ById $bw "CleanButton")
+            $confirmed = WaitUntil { foreach ($w in Windows) { $b = Buttons $w "지우기"; if ($b.Count) { $script:cleanText = AllText $w; Press $b[0]; return $true } }; $false } 10
+            # 폴더 → 브랜치 → 판 표시 순서로 지운다. 셋 다 끝나기를 기다린다.
+            WaitUntil { -not (Test-Path $first.Folder) -and -not (git -C $plan branch --list $first.Branch) -and (& $tasksNow | Where-Object Id -eq $first.Id).WorktreeRemoved } 30 | Out-Null
+            $gone = -not (Test-Path $first.Folder)
+            $branchLeft = git -C $plan branch --list $first.Branch
+            $after = & $tasksNow | Where-Object Id -eq $first.Id
+            Check "작업 트리: 지우기 확인 창에 폴더 · 브랜치" ($confirmed -and $script:cleanText -match [regex]::Escape($first.Branch)) "$($script:cleanText)"
+            Check "작업 트리: 폴더 · 브랜치가 지워지고 판에 표시" ($gone -and -not $branchLeft -and $after.WorktreeRemoved) "폴더 남음 $(-not $gone) · 브랜치 '$branchLeft' · 표시 $($after.WorktreeRemoved)"
+            Check "작업 트리: 다른 일의 작업 트리는 그대로" (@($tasks | Where-Object { $_.Branch -and $_.Id -ne $first.Id -and (Test-Path $_.Folder) }).Count -ge 1) ""
+        }
+    }
 }
 finally {
     try { Stop-MsmApp $app } catch { "앱 종료: $_" }
@@ -430,6 +510,14 @@ finally {
             }
         }
     # Codex 가 신뢰 목록에 더한 실습 폴더 항목만 뺀다(그 밖의 변경은 건드리지 않는다).
+    # 작업판 작업 트리: 남은 것을 git 으로 지운다(이 시험이 만든 저장소다).
+    if (Test-Path (Join-Path $plan ".git")) {
+        foreach ($b in @(git -C $plan branch --list "msm/board-*" | ForEach-Object { $_.Trim(' ', '*', '+') })) {
+            $wt = Join-Path $planTrees ($b -replace '^msm/', '')
+            if (Test-Path $wt) { git -C $plan worktree remove --force $wt 2>$null }
+            git -C $plan branch -D $b 2>$null | Out-Null
+        }
+    }
     if ($null -ne $codexBefore -and (Test-Path $codexConfig)) {
         python (Join-Path $PSScriptRoot "untrust_codex.py") $codexConfig "race-worktrees"
     }

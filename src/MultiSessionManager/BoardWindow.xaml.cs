@@ -15,21 +15,30 @@ public partial class BoardWindow : Window
 {
     private readonly TaskBoard _board;
     private readonly Func<IReadOnlyList<Session>> _sessions;
-    private readonly Func<Session, string, Task<string?>> _split;
+    private readonly Func<Session, string, bool, Task<string?>> _split;
     private readonly Func<bool> _toolsOn;
+    private readonly Func<bool> _worktreesOn;
+
+    public event Action<BoardTask>? GoTo;
+    public event Action<BoardTask>? Diff;
+    public event Action<BoardTask>? Merge;
+    public event Action<BoardTask>? Clean;
 
     /// <param name="split">고른 세션에 목표를 넣는다. 실패하면 그 까닭.</param>
     /// <param name="toolsOn">세션끼리 일 넘기기(작업판 도구 포함)가 켜져 있는지.</param>
-    public BoardWindow(TaskBoard board, Func<IReadOnlyList<Session>> sessions, Func<Session, string, Task<string?>> split, Func<bool> toolsOn)
+    /// <param name="worktreesOn">설정에서 작업판이 일마다 작업 트리 · 새 세션을 만들 수 있게 켰는지.</param>
+    public BoardWindow(TaskBoard board, Func<IReadOnlyList<Session>> sessions, Func<Session, string, bool, Task<string?>> split, Func<bool> toolsOn, Func<bool> worktreesOn)
     {
         InitializeComponent();
         _board = board;
         _sessions = sessions;
         _split = split;
         _toolsOn = toolsOn;
+        _worktreesOn = worktreesOn;
+        WorktreeBox.IsChecked = worktreesOn();
         board.Changed += OnChanged;
         Closed += (_, _) => board.Changed -= OnChanged;
-        TaskList.SelectionChanged += (_, _) => RemoveButton.IsEnabled = TaskList.SelectedItem is not null;
+        TaskList.SelectionChanged += (_, _) => UpdateButtons();
         Activated += (_, _) => FillPlanners();
         Render();
         FillPlanners();
@@ -49,7 +58,31 @@ public partial class BoardWindow : Window
         }
         if (PlannerBox.SelectedIndex < 0 && PlannerBox.Items.Count > 0) PlannerBox.SelectedIndex = 0;
         if (!_toolsOn()) ShowError(Loc.T("board.toolsOff"));
+        WorktreeBox.IsEnabled = _worktreesOn();
+        WorktreeBox.ToolTip = _worktreesOn() ? Loc.F("board.splitWorktreesTip", DelegateOptions.BoardMaxWorktrees) : Loc.T("board.worktreeOff");
+        if (!_worktreesOn()) WorktreeBox.IsChecked = false;
     }
+
+    private BoardTask? SelectedTask => (TaskList.SelectedItem as ListBoxItem)?.Tag is string id ? _board.Get(id) : null;
+
+    private void UpdateButtons()
+    {
+        var t = SelectedTask;
+        var open = t?.AssigneeId is { } sid && _sessions().Any(s => s.Id == sid);
+        RemoveButton.IsEnabled = t is not null;
+        GoToButton.IsEnabled = open;
+        DiffButton.IsEnabled = open && t!.HasWorktree;
+        MergeButton.IsEnabled = t is { HasWorktree: true };
+        CleanButton.IsEnabled = t is { HasWorktree: true };
+    }
+
+    private void OnGoTo(object sender, RoutedEventArgs e) { if (SelectedTask is { } t) GoTo?.Invoke(t); }
+
+    private void OnDiff(object sender, RoutedEventArgs e) { if (SelectedTask is { } t) Diff?.Invoke(t); }
+
+    private void OnMerge(object sender, RoutedEventArgs e) { if (SelectedTask is { } t) Merge?.Invoke(t); }
+
+    private void OnClean(object sender, RoutedEventArgs e) { if (SelectedTask is { } t) Clean?.Invoke(t); }
 
     private void Render()
     {
@@ -61,7 +94,8 @@ public partial class BoardWindow : Window
             var head = new TextBlock { TextWrapping = TextWrapping.Wrap };
             head.Inlines.Add(new System.Windows.Documents.Run(TaskBoard.StatusText(t.Status)) { Foreground = StatusBrush(t.Status), FontWeight = FontWeights.SemiBold });
             head.Inlines.Add(new System.Windows.Documents.Run($"  {t.Title}"));
-            var meta = $"{t.Id} · {Loc.F("board.by", t.CreatedBy)}" + (t.AssigneeTitle is null ? "" : " · " + Loc.F("board.assignee", t.AssigneeTitle));
+            var meta = $"{t.Id} · {Loc.F("board.by", t.CreatedBy)}" + (t.AssigneeTitle is null ? "" : " · " + Loc.F("board.assignee", t.AssigneeTitle))
+                + (t.Branch is null ? "" : " · " + (t.WorktreeRemoved ? Loc.F("board.worktreeGone", t.Branch) : t.Branch));
             var panel = new StackPanel { Margin = new Thickness(2, 4, 2, 6) };
             panel.Children.Add(head);
             panel.Children.Add(new TextBlock { Text = meta, FontSize = 11, Foreground = (Brush)FindResource("SubtleTextBrush") });
@@ -77,7 +111,7 @@ public partial class BoardWindow : Window
             TaskList.Items.Add(item);
             if (t.Id == selected) TaskList.SelectedItem = item;
         }
-        RemoveButton.IsEnabled = TaskList.SelectedItem is not null;
+        UpdateButtons();
     }
 
     private static Brush StatusBrush(BoardStatus s) => new SolidColorBrush(s switch
@@ -121,7 +155,7 @@ public partial class BoardWindow : Window
         SplitButton.IsEnabled = false;
         try
         {
-            if (await _split(planner, goal) is { } error) ShowError(error);
+            if (await _split(planner, goal, WorktreeBox.IsChecked == true && _worktreesOn()) is { } error) ShowError(error);
             else GoalBox.Clear();
         }
         finally

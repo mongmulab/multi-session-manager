@@ -86,6 +86,14 @@ public sealed class DelegateOptions
     /// <summary>넘길 때마다 확인 창을 띄운다.</summary>
     public bool SessionToolConfirm { get; set; } = true;
 
+    /// <summary>
+    /// 작업판의 board_assign 이 일마다 git 작업 트리(브랜치 msm/board-…)와 새 세션을 만들 수 있게 한다.
+    /// 세션끼리 일 넘기기가 켜져 있어야 쓴다. 한 번에 떠 있는 것은 <see cref="BoardMaxWorktrees"/> 개까지.
+    /// </summary>
+    public bool BoardWorktrees { get; set; }
+
+    public const int BoardMaxWorktrees = 4;
+
     /// <summary>세션 하나가 한 시간에 넘길 수 있는 횟수.</summary>
     public int SessionMaxPerHour { get; set; } = 10;
 
