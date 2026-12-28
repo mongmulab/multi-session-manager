@@ -30,6 +30,7 @@ and it continues **the same conversation** after you close and reopen the app.
 - The **±number** in the session list is how many files changed since that session started. Changes that were there before are not counted. Click it to open View changes
 - **Learn** (gear menu) collects tips, shortcuts and documentation links. Only the link to the author's site carries a utm tag saying it came from this app; the app itself sends nothing
 - **Obsidian vault**: let Claude Code and Codex sessions search and read your notes, with writing set to off, read-only, inbox only, or two-way
+- **Slack**: while away, get session notifications in Slack (phone included), see the list and screens, and, once turned on, instruct and approve sessions. No port forwarding; each user creates their own Slack app. Setup and commands: [docs/slack.en.md](docs/slack.en.md)
 
 ### Obsidian vault
 
@@ -122,10 +123,11 @@ A single-file build: `dotnet publish src/MultiSessionManager -p:PublishProfile=w
 | Ask for review | From the session menu, **Ask another agent to review** has another CLI review this session's changes read-only. Pick one or more reviewers in settings: Codex, agy, Claude (findings are merged, and findings on the same spot become one line tagged with everyone who raised them). Pick findings in the result window and send them back to the session. Settings can make it semi-auto (review after each turn), and each session can run an auto loop (review → fix → review again). Limits and stop rules live under **Ask another agent to review** in settings. Turning on **Let agents request reviews** there gives the agent in each session an MCP tool to request a review itself and read the findings (confirmed each time, limited per hour) |
 | Hand work to another session | Turn on **Let agents hand work to other sessions** in settings. The agent in a session can then list the open sessions (list_sessions), type a request into another session's prompt (ask_session) and get the answer that session sends back with answer_request (get_answer). For example, a Claude session can implement a change and ask a Codex session to write the tests. A request goes in only while the other session waits for input, and it shows up on that session's screen. You confirm each hand-off by default, and there is an hourly limit |
 | Task chain | In the app menu or the command palette, **Task chain…** lets you pick a session and an instruction for each step. When one session's turn ends, the next instruction goes to the next session (for example implement → write tests → docs). The result a step sends with answer_request is added to the next instruction. Chains can be saved and run again. Click "Chain 2/3" in the status bar to stop |
-| Same task race | Select a session in a repository, then **Same task race…** in the app menu or the command palette. Pick an instruction and two or more CLIs: each gets its own worktree (a new branch) and starts with the same instruction. When all finish, run a **cross review** (the other CLIs review each contestant read-only), compare the changes and pick one. Picking closes the other sessions and copies the merge command to the clipboard. The app does not commit, merge or delete worktrees |
+| Compare run | Select a session in a repository, then **Compare run…** in the app menu or the command palette. Pick an instruction and two or more CLIs: each gets its own worktree (a new branch) and starts with the same instruction. When all finish, run a **cross review** (the other CLIs review each contestant read-only), compare the changes and pick one. Picking closes the other sessions and copies the merge command to the clipboard. The app does not commit, merge or delete worktrees |
 | Notifications | When you aren't looking, a Windows notification tells you a session finished, needs approval, or hit an error. Click it to go to that session. Turn them off, or only the "finished" ones, under **Tray and notifications** in settings |
 | Split the screen | **1 / 2 / 4 panes** or `Ctrl+Alt+1` · `2` · `4` |
 | Settings | Gear button → **Settings…** or `Ctrl+,` |
+| Slack | **Slack connection…** in the app menu or the command palette: enter your Slack app's tokens and your member ID. DM the bot `list` or `show 2`; with instructing turned on, also `send 2 <text>`, `yes`, `no`, `pick 1`, `stop 2`. See [docs/slack.en.md](docs/slack.en.md) |
 | Report a problem | Gear button → **Send feedback…** |
 
 While you are in the app, a session that starts waiting for approval or hits an error shows a notice at the bottom right of the terminal for 8 seconds; click it to jump there. When you are in another app, the taskbar button flashes instead.
@@ -136,6 +138,7 @@ While you are in the app, a session that starts waiting for approval or hits an 
 |---|---|
 | Session list, layout, window position | `%APPDATA%\MultiSessionManager\sessions.json` (movable from the status bar) |
 | App settings | `%LOCALAPPDATA%\MultiSessionManager\settings.json` |
+| Slack tokens | Windows Credential Manager, `MultiSessionManager:…`; never in settings files or logs |
 | Vault write log and backups | `%LOCALAPPDATA%\MultiSessionManager\vault-audit.log`, `vault-backups\` |
 | Logs (timings and errors only, never conversation content) | `%LOCALAPPDATA%\MultiSessionManager\logs\` |
 | Conversations | Kept by Claude Code itself in `~/.claude/projects/`; the app only remembers the session ID |

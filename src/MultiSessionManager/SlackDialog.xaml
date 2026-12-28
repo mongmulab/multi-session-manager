@@ -1,0 +1,66 @@
+<Window x:Class="MultiSessionManager.SlackDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l="clr-namespace:MultiSessionManager.Localization"
+        Title="{l:T slack.title}" Width="560" SizeToContent="Height" MaxHeight="900"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize" ShowInTaskbar="False"
+        Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource TextBrush}"
+        FontFamily="{StaticResource UiFont}" FontSize="13">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel Margin="20,18,20,16">
+        <TextBlock Text="{l:T slack.heading}" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap" />
+        <TextBlock Text="{l:T slack.hint}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0" />
+
+        <TextBlock Text="{l:T slack.setupHeading}" FontWeight="SemiBold" Margin="0,16,0,4" />
+        <TextBlock Text="{l:T slack.setupSteps}" TextWrapping="Wrap" LineHeight="20" />
+        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+            <Button x:Name="OpenAppsButton" Content="{l:T slack.openApps}" MinWidth="120" Margin="0,0,8,0" Click="OnOpenApps" />
+            <Button x:Name="CopyManifestButton" Content="{l:T slack.copyManifest}" MinWidth="120" Click="OnCopyManifest" />
+        </StackPanel>
+        <TextBlock x:Name="CopyNote" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed" />
+
+        <CheckBox x:Name="EnabledBox" Content="{l:T slack.enabled}" Foreground="{StaticResource TextBrush}" Margin="0,16,0,0" />
+        <Grid Margin="0,10,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="150" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+            </Grid.RowDefinitions>
+            <TextBlock Text="{l:T slack.appToken}" VerticalAlignment="Center" />
+            <PasswordBox x:Name="AppTokenBox" Grid.Column="1" Margin="0,3" AutomationProperties.Name="{l:T slack.appToken}" />
+            <TextBlock x:Name="AppTokenState" Grid.Row="1" Grid.Column="1" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" Margin="0,0,0,4" />
+            <TextBlock Grid.Row="2" Text="{l:T slack.botToken}" VerticalAlignment="Center" />
+            <PasswordBox x:Name="BotTokenBox" Grid.Row="2" Grid.Column="1" Margin="0,3" AutomationProperties.Name="{l:T slack.botToken}" />
+            <TextBlock x:Name="BotTokenState" Grid.Row="3" Grid.Column="1" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" Margin="0,0,0,4" />
+            <TextBlock Grid.Row="4" Text="{l:T slack.userId}" VerticalAlignment="Center" />
+            <TextBox x:Name="UserIdBox" Grid.Row="4" Grid.Column="1" Margin="0,3" AutomationProperties.Name="{l:T slack.userId}" />
+            <TextBlock Grid.Row="5" Grid.Column="1" Text="{l:T slack.userIdHint}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" />
+        </Grid>
+        <CheckBox x:Name="NotifyDoneBox" Content="{l:T slack.notifyDone}" Foreground="{StaticResource TextBrush}" Margin="0,12,0,0" />
+        <CheckBox x:Name="WhenLookingBox" Content="{l:T slack.whenLooking}" Foreground="{StaticResource TextBrush}" Margin="0,6,0,0" />
+        <CheckBox x:Name="AllowInputBox" Content="{l:T slack.allowInput}" Foreground="{StaticResource TextBrush}" Margin="0,6,0,0" />
+        <TextBlock Text="{l:T slack.allowInputWarn}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="20,2,0,0" />
+
+        <TextBlock Text="{l:T slack.commandsHeading}" FontWeight="SemiBold" Margin="0,16,0,4" />
+        <TextBlock Text="{l:T slack.commands}" TextWrapping="Wrap" LineHeight="20" />
+        <TextBlock Text="{l:T slack.safety}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0" />
+
+        <DockPanel Margin="0,16,0,0">
+            <Button x:Name="TestButton" DockPanel.Dock="Right" Content="{l:T slack.test}" MinWidth="100" Margin="8,0,0,0" Click="OnTest" />
+            <TextBlock x:Name="StateText" TextWrapping="Wrap" VerticalAlignment="Center" />
+        </DockPanel>
+        <TextBlock x:Name="TestResult" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed" />
+        <TextBlock x:Name="Error" Foreground="{StaticResource FailedBrush}" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed" />
+
+        <DockPanel Margin="0,18,0,0">
+            <Button x:Name="ForgetButton" Content="{l:T slack.forget}" MinWidth="100" Click="OnForget" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="{l:T common.cancel}" IsCancel="True" MinWidth="80" Margin="0,0,8,0" />
+                <Button Content="{l:T common.save}" IsDefault="True" MinWidth="80" Style="{StaticResource PrimaryButton}" Click="OnSave" />
+            </StackPanel>
+        </DockPanel>
+    </StackPanel>
+    </ScrollViewer>
+</Window>

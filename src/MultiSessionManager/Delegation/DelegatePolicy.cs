@@ -185,6 +185,23 @@ public static partial class DelegatePolicy
                || v.Equals("changeme", StringComparison.OrdinalIgnoreCase) || v.All(c => c is 'x' or 'X' or '*');
     }
 
+    /// <summary>
+    /// 글에서 비밀값처럼 보이는 부분을 가린다(화면 내용을 밖으로 보낼 때). "password = …" 꼴은 값만 가린다.
+    /// 자리표시 · 환경변수 참조는 그대로 둔다.
+    /// </summary>
+    public static string MaskSecrets(string text, string mask = "[hidden]")
+    {
+        foreach (var (_, pattern) in SecretPatterns)
+            text = pattern.Replace(text, m =>
+            {
+                if (!m.Groups["v"].Success) return mask;
+                if (IsPlaceholder(m.Groups["v"].Value)) return m.Value;
+                var v = m.Groups["v"];
+                return m.Value[..(v.Index - m.Index)] + mask + m.Value[(v.Index - m.Index + v.Length)..];
+            });
+        return text;
+    }
+
     // ── 지시문 · 결과 ──
 
     /// <summary>리뷰어에게 보낼 지시문. diff 는 앱이 세션 시작 기준으로 만든 것이다.</summary>

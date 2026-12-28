@@ -10,7 +10,7 @@ Claude Code · Codex · Antigravity CLI(agy) 를 여러 개 띄우면 PowerShell
 
 ![세션 넷을 4칸으로 띄운 화면. 왼쪽은 두 줄 세션 목록, 칸마다 탭 모양 머리와 다시 시작 · 멈추기 단추가 있다](docs/images/main_status.png)
 
-> 지금은 0.15.0 입니다. Codex · Antigravity CLI(agy), Claude · Codex · agy 상태 표시(agy 는 플러그인을 켜면), 이전 대화 이어 열기, 파일 끌어다 놓기, 하단 사용량 표시, 트레이로 접기와 세션별 Windows 알림, 명령 팔레트, Obsidian vault 연결, 프리셋, 작업 트리 세션, 변경 보기, 다른 에이전트에게 리뷰 맡기기(Codex · agy · Claude, 에이전트가 직접 맡기는 MCP 도구 포함), 세션끼리 일 넘기기, 작업 사슬, 비교 실행(같은 지시를 여러 CLI 로 풀고 고르기)까지 들어 있습니다. Gemini CLI 연결은 0.9 부터 뺐습니다. Windows 10 1809 이상, Windows 전용입니다.
+> 지금은 0.16.0 입니다. Codex · Antigravity CLI(agy), Claude · Codex · agy 상태 표시(agy 는 플러그인을 켜면), 이전 대화 이어 열기, 파일 끌어다 놓기, 하단 사용량 표시, 트레이로 접기와 세션별 Windows 알림, 명령 팔레트, Obsidian vault 연결, 프리셋, 작업 트리 세션, 변경 보기, 다른 에이전트에게 리뷰 맡기기(Codex · agy · Claude, 에이전트가 직접 맡기는 MCP 도구 포함), 세션끼리 일 넘기기, 작업 사슬, 비교 실행(같은 지시를 여러 CLI 로 풀고 고르기), Slack 연결(알림 · 조회 · 지시 · 승인)까지 들어 있습니다. Gemini CLI 연결은 0.9 부터 뺐습니다. Windows 10 1809 이상, Windows 전용입니다.
 
 ## 할 수 있는 것
 
@@ -37,6 +37,7 @@ Claude Code · Codex · Antigravity CLI(agy) 를 여러 개 띄우면 PowerShell
 - 세션 목록의 **±숫자** 는 그 세션을 시작한 뒤 바뀐 파일 수입니다. 시작 전부터 있던 변경은 세지 않고, 누르면 변경 보기가 열립니다
 - 톱니 메뉴의 **배우기** 창에 요령 · 단축키 · 문서 링크를 모았습니다. 만든 사람 사이트로 가는 링크에만 이 앱에서 왔다는 utm 표시가 붙고, 앱이 따로 보내는 것은 없습니다
 - **Obsidian vault 연결**: Claude Code · Codex 세션이 vault 의 노트를 찾고 읽게 합니다. 쓰기는 끔 · 읽기 전용 · 받은 편지함 · 양방향 중에 고릅니다(아래 참고)
+- **Slack 연결**: 자리에 없을 때 Slack(휴대폰 포함)으로 세션 알림을 받고, 목록 · 화면을 보고, 설정에서 켜면 지시 · 승인도 합니다. 포트 포워딩이 필요 없고, Slack 앱은 각자 만듭니다. 만드는 법과 명령은 [docs/slack.md](docs/slack.md)
 
 ### Obsidian vault 연결
 
@@ -151,6 +152,7 @@ dotnet publish src/MultiSessionManager -p:PublishProfile=win-x64   # → publish
 | 다른 세션을 칸에 넣기 | 칸을 고른 뒤 목록에서 세션을 누릅니다. 이미 다른 칸에 떠 있으면 그 칸으로 옮겨 갑니다 |
 | 칸 크기 | 칸 사이의 막대를 끕니다 |
 | 설정 | 상태줄 톱니 단추 → **설정…** 또는 `Ctrl+,`. 언어와 CLI 별 실행 파일 경로를 바꿉니다(다시 시작하면 적용) |
+| Slack 으로 관리 | 앱 메뉴 · 명령 팔레트 → **Slack 연결…** 에서 내 Slack 앱의 토큰과 멤버 ID 를 넣습니다. 봇에게 1:1 로 `목록` · `보기 2` 를 보내고, 지시 · 승인을 켜면 `보내기 2 할 일` · `승인` · `거절` · `선택 1` · `중지 2` 도 씁니다. 자세한 것은 [docs/slack.md](docs/slack.md) |
 | 문제 알리기 · 제안 | 상태줄 톱니 단추 → **피드백 보내기…** |
 
 앱을 보고 있는 동안 다른 세션이 **확인 필요**나 **오류**가 되면 터미널 오른쪽 아래에 알림이 8초 뜹니다. 누르면 그 세션으로 갑니다.
@@ -166,6 +168,7 @@ dotnet publish src/MultiSessionManager -p:PublishProfile=win-x64   # → publish
 | 세션 목록(이름 · 폴더 · Claude 대화 ID) · 칸 배치 · 창 위치 | `%APPDATA%\MultiSessionManager\sessions.json` (바꿀 수 있음) |
 | 대화 본문 | Claude Code 가 `~/.claude/projects/` 에 직접 저장합니다. 이 앱은 대화 ID 만 기억합니다 |
 | 실행 기록 | `%LOCALAPPDATA%\MultiSessionManager\logs\` 하루 한 파일. 기동 단계별 시간과 오류만 적고, 대화 내용은 적지 않습니다 |
+| Slack 토큰 | Windows 자격 증명 관리자 `MultiSessionManager:…`. 설정 파일 · 기록에는 남기지 않습니다 |
 | vault 쓰기 기록 · 덮어쓰기 전 사본 | `%LOCALAPPDATA%\MultiSessionManager\vault-audit.log` · `vault-backups\` |
 | 앱 설정(언어 · CLI 경로 · vault · 첫 실행 안내 여부) | `%LOCALAPPDATA%\MultiSessionManager\settings.json`. `MSM_SETTINGS_FILE` 로 다른 파일을 쓸 수 있습니다 |
 | 세션별 상태 훅 설정 · 터미널 화면 캐시 | `%LOCALAPPDATA%\MultiSessionManager\hooks\` · `WebView2\`. 지워도 다시 만들어집니다 |
@@ -271,6 +274,7 @@ E2E 는 칸을 바꿀 때마다 Claude 가 그린 가로줄 길이를 터미널 
 | 0.14.1 | 사용량: 값을 받은 시각 표시, 30분 넘은 값 흐리게, 다시 찬 한도는 `?`, Codex · agy 한도 설명 | 완료 |
 | 0.14.2 | Codex 세션의 턴 끝 · 승인 요청 알림을 앱이 읽지 못하던 문제(비교 실행 · 리뷰 자동 반복 · 상태 표시), 비교 실행 판이 리뷰 뒤에도 "리뷰 중"으로 남던 문제 | 완료 |
 | 0.15.0 | 같은 과제 겨루기를 **비교 실행** 으로 이름 바꿈, 고른 뒤 나머지 작업 트리 · 브랜치 정리, Codex 0.180 상태 신호(작업 중 · 확인 필요 · 끝)를 읽어 Codex 상태를 더 빨리 · 정확히 표시 | 완료 |
+| 0.16.0 | Slack 연결: 확인 필요 · 오류 · 턴 끝 알림, 목록 · 화면 보기, 설정에서 켜면 보내기 · 승인 · 거절 · 선택 · 중지([docs/slack.md](docs/slack.md)) | 완료 |
 | 5.9 agy | Antigravity CLI 세션, 대화 묶기 · 이어 가기 | 완료 |
 | 5.11 agy 보강 | Gemini CLI 를 빼고 agy 로 대신, agy 플러그인(상태 표시 · vault · 대화 묶기), 이전 대화 이어 열기 | 완료 |
 
