@@ -200,6 +200,17 @@ public partial class MainWindow
         _boardWindow.Diff += BoardDiff;
         _boardWindow.Merge += BoardCopyMerge;
         _boardWindow.Clean += t => _ = BoardRemoveWorktreeAsync(t);
+        _boardWindow.LoadVerify = async s =>
+        {
+            var root = await Task.Run(() => BoardRepoRoot(s.WorkingDirectory));
+            return (root, root is null ? null : App.Settings.Delegate.VerifyCommandFor(root));
+        };
+        _boardWindow.SaveVerify = (root, command) =>
+        {
+            App.Settings.Delegate.SetVerifyCommand(root, command);
+            SaveSettings();
+            AppLog.Info($"작업판 검증 명령 {(command.Length == 0 ? "지움" : "저장")} {root}");
+        };
         _boardWindow.Closed += (_, _) => _boardWindow = null;
         _boardWindow.Show();
     }

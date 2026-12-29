@@ -111,6 +111,10 @@ public partial class SettingsDialog : Window
         SessionToolBox.IsChecked = o.SessionTool;
         SessionConfirmBox.IsChecked = o.SessionToolConfirm;
         BoardWorktreesBox.IsChecked = o.BoardWorktrees;
+        for (var n = 0; n <= Delegation.DelegateOptions.BoardVerifyRetriesLimit; n++) VerifyRetriesBox.Items.Add(n.ToString());
+        VerifyRetriesBox.SelectedIndex = Math.Clamp(o.BoardVerifyRetries, 0, Delegation.DelegateOptions.BoardVerifyRetriesLimit);
+        foreach (var n in VerifyTimeoutChoices) VerifyTimeoutBox.Items.Add(n.ToString());
+        VerifyTimeoutBox.SelectedIndex = Array.IndexOf(VerifyTimeoutChoices, VerifyTimeoutChoices.LastOrDefault(n => n <= o.BoardVerifyTimeoutMinutes, 1));
         foreach (var n in SessionPerHourChoices) SessionPerHourBox.Items.Add(n.ToString());
         SessionPerHourBox.SelectedIndex = Array.IndexOf(SessionPerHourChoices, SessionPerHourChoices.LastOrDefault(n => n <= o.SessionMaxPerHour, 1));
         OnSessionToolChanged(this, new RoutedEventArgs());
@@ -187,6 +191,7 @@ public partial class SettingsDialog : Window
 
     private static readonly int[] AgentPerHourChoices = [1, 2, 3, 5, 10, 20];
     private static readonly int[] SessionPerHourChoices = [1, 3, 5, 10, 20, 50];
+    private static readonly int[] VerifyTimeoutChoices = [1, 3, 5, 10, 20, 30, 60];
 
     private void OnSessionToolChanged(object sender, RoutedEventArgs e)
     {
@@ -246,8 +251,12 @@ public partial class SettingsDialog : Window
         options.SessionTool = SessionToolBox.IsChecked == true;
         options.SessionToolConfirm = SessionConfirmBox.IsChecked == true;
         options.BoardWorktrees = BoardWorktreesBox.IsChecked == true;
+        options.BoardVerifyRetries = Math.Max(0, VerifyRetriesBox.SelectedIndex);
+        options.BoardVerifyTimeoutMinutes = VerifyTimeoutChoices[Math.Max(0, VerifyTimeoutBox.SelectedIndex)];
         options.SessionMaxPerHour = SessionPerHourChoices[Math.Max(0, SessionPerHourBox.SelectedIndex)];
         options.Repos = _repos.ToList();
+        // 검증 명령은 작업판 창에서 정한다. 여기서는 그대로 이어 간다.
+        options.BoardVerify = _settings.Delegate.BoardVerify.ToList();
         options.Normalize();
         return true;
     }

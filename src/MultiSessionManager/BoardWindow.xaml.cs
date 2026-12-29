@@ -24,6 +24,17 @@ public partial class BoardWindow : Window
     public event Action<BoardTask>? Merge;
     public event Action<BoardTask>? Clean;
 
+    /// <summary>세션의 저장소(맨 위 폴더)와 그 저장소의 검증 명령. 저장소가 아니면 Root 가 null.</summary>
+    public Func<Session, Task<(string? Root, string? Command)>>? LoadVerify { get; set; }
+
+    /// <summary>저장소의 검증 명령을 저장한다(빈 글이면 지운다).</summary>
+    public Action<string, string>? SaveVerify { get; set; }
+
+    private string? _verifyRoot;
+    /// <summary>검증 칸이 지금 보여 주는 세션. 목록을 다시 채울 때 같은 세션이면 다시 읽지 않는다(칸이 깜빡이지 않게).</summary>
+    private string? _verifyFor;
+    private bool _filling;
+
     /// <param name="split">고른 세션에 목표를 넣는다. 실패하면 그 까닭.</param>
     /// <param name="toolsOn">세션끼리 일 넘기기(작업판 도구 포함)가 켜져 있는지.</param>
     /// <param name="worktreesOn">설정에서 작업판이 일마다 작업 트리 · 새 세션을 만들 수 있게 켰는지.</param>
@@ -39,6 +50,8 @@ public partial class BoardWindow : Window
         board.Changed += OnChanged;
         Closed += (_, _) => board.Changed -= OnChanged;
         TaskList.SelectionChanged += (_, _) => UpdateButtons();
+        PlannerBox.SelectionChanged += async (_, _) => { if (!_filling) await RefreshVerifyAsync(); };
+        Loaded += async (_, _) => await RefreshVerifyAsync();
         Activated += (_, _) => FillPlanners();
         Render();
         FillPlanners();
@@ -49,18 +62,57 @@ public partial class BoardWindow : Window
     private void FillPlanners()
     {
         var selected = (PlannerBox.SelectedItem as ComboBoxItem)?.Tag as string;
-        PlannerBox.Items.Clear();
-        foreach (var s in _sessions().Where(s => s.IsRunning))
+        _filling = true;
+        try
         {
-            var item = new ComboBoxItem { Content = $"{s.Title} · {s.AgentLabel}", Tag = s.Id };
-            PlannerBox.Items.Add(item);
-            if (s.Id == selected) PlannerBox.SelectedItem = item;
+            PlannerBox.Items.Clear();
+            foreach (var s in _sessions().Where(s => s.IsRunning))
+            {
+                var item = new ComboBoxItem { Content = $"{s.Title} · {s.AgentLabel}", Tag = s.Id };
+                PlannerBox.Items.Add(item);
+                if (s.Id == selected) PlannerBox.SelectedItem = item;
+            }
+            if (PlannerBox.SelectedIndex < 0 && PlannerBox.Items.Count > 0) PlannerBox.SelectedIndex = 0;
         }
-        if (PlannerBox.SelectedIndex < 0 && PlannerBox.Items.Count > 0) PlannerBox.SelectedIndex = 0;
+        finally
+        {
+            _filling = false;
+        }
+        _ = RefreshVerifyAsync();
         if (!_toolsOn()) ShowError(Loc.T("board.toolsOff"));
         WorktreeBox.IsEnabled = _worktreesOn();
         WorktreeBox.ToolTip = _worktreesOn() ? Loc.F("board.splitWorktreesTip", DelegateOptions.BoardMaxWorktrees) : Loc.T("board.worktreeOff");
         if (!_worktreesOn()) WorktreeBox.IsChecked = false;
+    }
+
+    private async Task RefreshVerifyAsync()
+    {
+        if (LoadVerify is null) return;
+        var planner = (PlannerBox.SelectedItem as ComboBoxItem)?.Tag is string id ? _sessions().FirstOrDefault(s => s.Id == id) : null;
+        if (planner?.Id is { } same && same == _verifyFor) return;
+        _verifyFor = planner?.Id;
+        if (planner is null)
+        {
+            _verifyRoot = null;
+            VerifyBox.IsEnabled = VerifySaveButton.IsEnabled = false;
+            return;
+        }
+        var (root, command) = await LoadVerify(planner);
+        // 기다리는 사이 다른 세션을 골랐으면 버린다.
+        if ((PlannerBox.SelectedItem as ComboBoxItem)?.Tag as string != planner.Id) return;
+        _verifyRoot = root;
+        VerifyBox.IsEnabled = VerifySaveButton.IsEnabled = root is not null;
+        VerifyBox.Text = command ?? "";
+        VerifyInfo.Text = root is null ? Loc.T("board.verifyNoRepo") : Loc.F("board.verifyRepo", root) + "  " + Loc.T("board.verifyHint");
+    }
+
+    private void OnSaveVerify(object sender, RoutedEventArgs e)
+    {
+        if (_verifyRoot is null || SaveVerify is null) return;
+        var command = VerifyBox.Text.Replace("\r", " ").Replace('\n', ' ').Trim();
+        if (command.Length > TaskBoard.MaxVerifyChars) { ShowError(Loc.F("board.tooLong", TaskBoard.MaxVerifyChars)); return; }
+        SaveVerify(_verifyRoot, command);
+        VerifyInfo.Text = Loc.F("board.verifyRepo", _verifyRoot) + "  " + Loc.T(command.Length == 0 ? "board.verifyCleared" : "board.verifySaved");
     }
 
     private BoardTask? SelectedTask => (TaskList.SelectedItem as ListBoxItem)?.Tag is string id ? _board.Get(id) : null;
@@ -106,7 +158,15 @@ public partial class BoardWindow : Window
                     Text = OneLine(line, 200), FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0),
                     Foreground = (Brush)FindResource(t.Result is null ? "SubtleTextBrush" : "TextBrush"),
                 });
-            var tip = t.Title + (t.Detail.Length > 0 ? "\n\n" + t.Detail : "") + (t.Result is null ? "" : "\n\n" + Loc.T("board.result") + "\n" + t.Result);
+            var note = t.VerifyNote ?? (t.Status == BoardStatus.Done ? null : t.VerifyCommands.Count > 0 ? string.Join(" · ", t.VerifyCommands) : null);
+            if (note is not null)
+                panel.Children.Add(new TextBlock
+                {
+                    Text = Loc.T("board.verifyLabel") + " " + OneLine(note, 200), FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0),
+                    Foreground = (Brush)FindResource("SubtleTextBrush"),
+                });
+            var tip = t.Title + (t.Detail.Length > 0 ? "\n\n" + t.Detail : "") + (t.Result is null ? "" : "\n\n" + Loc.T("board.result") + "\n" + t.Result)
+                + (t.VerifyNote is null ? "" : "\n\n" + Loc.T("board.verifyLabel") + "\n" + t.VerifyNote);
             var item = new ListBoxItem { Content = panel, Tag = t.Id, ToolTip = Trim(tip, 3000) };
             TaskList.Items.Add(item);
             if (t.Id == selected) TaskList.SelectedItem = item;

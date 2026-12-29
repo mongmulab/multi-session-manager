@@ -9,6 +9,7 @@
     [switch]$SkipContest,
     [switch]$SkipBoard,
     [switch]$SkipWorktrees,
+    [switch]$SkipVerify,
     [switch]$ReuseConfig  # 앞에서 만든 시험 설정을 그대로 쓴다(복사에 10분쯤 걸린다)
 )
 # 5단계 E2E: 세션 오케스트레이션(0.14) 세 가지를 실제 앱 화면으로 끝까지 돌린다.
@@ -16,6 +17,7 @@
 #  B. 작업 사슬: 저장해 둔 2단계 사슬을 사슬 창에서 시작 → worker 391 → planner 400
 #  C. 비교 실행: race 저장소에서 Claude · Codex 로 비교 실행 → 둘 다 끝남 → 교차 리뷰(저장소 허락) → Claude 고르기
 #  E. 작업판 작업 트리: planner(git 저장소)가 일 둘을 new_session 으로 맡김 → 일마다 작업 트리 · 새 Claude 세션 → 각자 커밋 → 끝남 → 창에서 합치는 명령 · 작업 트리 지우기
+#  F. 작업판 검증: 작업판 창에서 planner 저장소의 검증 명령 저장 → 일 하나를 작업 트리 · 새 세션에 → 앱 검증이 처음엔 일부러 실패 → 같은 세션에 출력과 함께 다시 맡김 → 두 번째 검증 통과 → 끝남
 #  D. 작업판 · 나눠 맡기기: 작업판 창에서 planner 에 목표 → board_add · board_assign → worker 답 → 작업판에 끝남 · 결과 → planner 가 모아 보고
 # Claude 는 시험용 설정(acceptEdits, Haiku). Codex 는 사용자 설정 그대로라, 끝나면 시험이 만든 Codex 대화 · 신뢰 항목을 지운다.
 $ErrorActionPreference = "Stop"
@@ -483,8 +485,11 @@ try {
             $item = $items | Where-Object { (AllText $_) -match $first.Id } | Select-Object -First 1
             if ($item) { $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 500 }
             Press (ById $bw "MergeButton"); Start-Sleep -Seconds 1
-            $clip = Get-Clipboard -Raw
-            Check "작업 트리: 합치는 명령이 클립보드에" ("$clip" -match [regex]::Escape("merge $($first.Branch)")) "$clip"
+            # 다른 프로그램이 클립보드를 잡고 있으면 읽기가 실패한다. 몇 번 다시 읽고, 끝내 못 읽으면 확인 못 함으로 둔다.
+            $clip = $null
+            foreach ($i in 1..5) { try { $clip = Get-Clipboard -Raw -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 400 } }
+            if ($null -eq $clip) { Skip "작업 트리: 합치는 명령이 클립보드에" "클립보드를 읽을 수 없음" }
+            else { Check "작업 트리: 합치는 명령이 클립보드에" ("$clip" -match [regex]::Escape("merge $($first.Branch)")) "$clip" }
             Press (ById $bw "CleanButton")
             $confirmed = WaitUntil { foreach ($w in Windows) { $b = Buttons $w "지우기"; if ($b.Count) { $script:cleanText = AllText $w; Press $b[0]; return $true } }; $false } 10
             # 폴더 → 브랜치 → 판 표시 순서로 지운다. 셋 다 끝나기를 기다린다.
@@ -495,6 +500,75 @@ try {
             Check "작업 트리: 지우기 확인 창에 폴더 · 브랜치" ($confirmed -and $script:cleanText -match [regex]::Escape($first.Branch)) "$($script:cleanText)"
             Check "작업 트리: 폴더 · 브랜치가 지워지고 판에 표시" ($gone -and -not $branchLeft -and $after.WorktreeRemoved) "폴더 남음 $(-not $gone) · 브랜치 '$branchLeft' · 표시 $($after.WorktreeRemoved)"
             Check "작업 트리: 다른 일의 작업 트리는 그대로" (@($tasks | Where-Object { $_.Branch -and $_.Id -ne $first.Id -and (Test-Path $_.Folder) }).Count -ge 1) ""
+        }
+    }
+
+    # ── F. 작업판 검증 통과 조건 ──
+    if (-not $SkipVerify) {
+        # 앱이 판을 들고 있어 파일을 지워도 앞 단계의 일이 다시 적힌다. 지금 있는 일은 빼고 본다.
+        $tasksNow = { if (Test-Path $boardFile) { @(Get-Content $boardFile -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ }) } else { @() } }
+        $oldIds = @(& $tasksNow | ForEach-Object { $_.Id })
+        $mark = Join-Path $OutDir "verify-mark"
+        Remove-Item $mark -ErrorAction SilentlyContinue
+        # 앱이 돌릴 때(MSM_VERIFY=1)만 처음 한 번 일부러 실패한다. 세션이 스스로 돌려 보면 표시 파일을 만들지 않는다.
+        $verifyCommand = "if `"%MSM_VERIFY%`"==`"1`" if not exist `"$mark`" (type nul > `"$mark`" & echo first board check fails on purpose & exit /b 1) & findstr /x gamma gamma.txt"
+        # 앞 단계의 planner 가 정리를 마치고 입력을 기다릴 때까지. 그 사이 뜬 확인 창(더 맡기기)은 닫는다.
+        WaitUntil { (Status "planner") -match '입력 대기' -and -not @(Windows | Where-Object { (Buttons $_ "취소").Count }).Count } 180 {
+            if ((Status "planner") -match '확인 필요') { Send "s0" @("wait:500", "key:Enter"); Start-Sleep -Seconds 2 }
+            foreach ($w in Windows) { $b = Buttons $w "취소"; if ($b.Count) { Press $b[0]; Start-Sleep -Seconds 1; break } }
+        } | Out-Null
+        AppMenu "작업판…"
+        $bw = WindowWith "GoalBox" 10
+        $verifyReady = $bw -and (WaitUntil { (ById $bw "VerifyBox").Current.IsEnabled } 20)
+        if (-not $verifyReady) { Check "검증: 작업판 창의 검증 명령 칸이 켜짐" $false (($(foreach ($w in Windows) { $w.Current.Name })) -join " / ") }
+        if ($verifyReady) {
+            (ById $bw "VerifyBox").GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($verifyCommand)
+            Press (ById $bw "VerifySaveButton"); Start-Sleep -Seconds 1
+            $saved = Get-Content $settingsFile -Raw -Encoding UTF8 | ConvertFrom-Json
+            $entry = @($saved.Delegate.BoardVerify) | Where-Object { $_.Command -eq $verifyCommand }
+            Check "검증: 작업판 창에서 저장소 검증 명령 저장" ($entry -and $entry.Path -like "*orch-plan*") "$(@($saved.Delegate.BoardVerify) | ConvertTo-Json -Compress)"
+            (ById $bw "GoalBox").GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue(
+                "In this repository, as a single task in its own worktree and a new claude session, create gamma.txt containing the single line gamma.")
+            Press (Buttons $bw "나눠 맡기기" | Select-Object -Last 1)
+            $script:spawnText = ""; $script:answered = @{}
+            $newTasks = { @(& $tasksNow | Where-Object { $_.Id -notin $oldIds }) }
+            $ok = WaitUntil {
+                $t = & $newTasks
+                @($t | Where-Object { $_.Branch -and $_.Status -in 2, 3 -and -not $_.Verifying }).Count -ge 1
+            } 900 {
+                if ((Status "planner") -match '확인 필요') { Send "s0" @("wait:500", "key:Enter"); Start-Sleep -Seconds 2 }
+                foreach ($w in Windows) {
+                    $b = Buttons $w "만들고 맡기기"
+                    if ($b.Count) { $script:spawnText = AllText $w; Press $b[0]; Start-Sleep -Seconds 2; break }
+                    $b = Buttons $w "넣기"
+                    if ($b.Count) { Press $b[0]; Start-Sleep -Seconds 1; break }
+                }
+                foreach ($t in (& $newTasks | Where-Object { $_.AssigneeId -and $_.Branch -and $_.Status -eq 1 })) {
+                    $tail = Text $t.AssigneeId
+                    $tail = $tail.Substring([math]::Max(0, $tail.Length - 1200))
+                    $asking = ((Status $t.AssigneeTitle) -match '확인 필요') -or ($tail -match 'trust\s*the\s*files|Do\s*you\s*trust|Yes,\s*I\s*trust|Yes,\s*proceed')
+                    if ($asking) {
+                        $sig = "$($t.AssigneeId)/" + $tail.GetHashCode()
+                        if (-not $script:answered.ContainsKey($sig)) { $script:answered[$sig] = 1; Send $t.AssigneeId @("key:Enter", "wait:300"); Start-Sleep -Seconds 2 }
+                    }
+                }
+            }
+            $task = & $newTasks | Where-Object { $_.Branch } | Select-Object -First 1
+            $summary = if ($task) { "$($task.Id) 상태 $($task.Status) 다시 $($task.Retries) [$($task.VerifyNote)]" } else { "일 없음" }
+            Check "검증: 맡길 때 확인 창에 검증 명령" ($script:spawnText -match 'findstr /x gamma') ""
+            Check "검증: 일이 끝남(검증 통과)" ($ok -and $task.Status -eq 2) $summary
+            Check "검증: 앱이 검증을 돌렸고 처음엔 실패" (Test-Path $mark) ""
+            Check "검증: 실패하자 같은 세션에 한 번 다시 맡김" ($task.Retries -eq 1) $summary
+            # 긴 붙여넣기는 Claude Code 화면에서 접혀 보여, 앱 기록으로 본다(글의 내용은 단위 시험이 본다).
+            $log = Join-Path $env:LOCALAPPDATA ("MultiSessionManager\logs\app-{0:yyyyMMdd}.log" -f (Get-Date))
+            $handBack = if ($task -and (Test-Path $log)) { Select-String -Path $log -SimpleMatch "작업판 다시 맡김 $($task.Id) → $($task.AssigneeId) $($task.RequestId)" | Select-Object -Last 1 } else { $null }
+            Check "검증: 실패 출력을 붙여 같은 세션에 다시 넣음" ($handBack -and "$handBack" -notmatch '출력 0자') "$handBack"
+            Check "검증: 판에 통과 기록" ("$($task.VerifyNote)" -match '통과') $summary
+            Check "검증: 작업 트리에 gamma.txt" ($task.Folder -and (Test-Path (Join-Path $task.Folder "gamma.txt"))) ""
+            $listText = AllText $bw
+            Check "검증: 창에 검증 줄이 보임" ($listText -match '검증:') ""
+            Save-MsmShot $app (Join-Path $OutDir "p5_f_verify.png")
+            try { $bw.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() } catch { }
         }
     }
 }
