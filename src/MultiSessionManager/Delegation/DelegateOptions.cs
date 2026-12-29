@@ -21,6 +21,13 @@ public sealed class DelegateRepo
     public string MaxMode { get; set; } = "auto";
 }
 
+/// <summary>작업판 검증 명령을 둔 저장소.</summary>
+public sealed class BoardVerifyRepo
+{
+    public string Path { get; set; } = "";
+    public string Command { get; set; } = "";
+}
+
 /// <summary>설정 → "다른 에이전트에게 맡기기". settings.json 의 Delegate 칸.</summary>
 public sealed class DelegateOptions
 {
@@ -94,6 +101,36 @@ public sealed class DelegateOptions
 
     public const int BoardMaxWorktrees = 4;
 
+    /// <summary>
+    /// 작업판 검증: 맡은 세션이 답하면 그 일의 폴더에서 이 명령(시험 등)을 돌려 통과해야 끝남으로 둔다.
+    /// 저장소마다 하나(<see cref="BoardVerify"/>), 일마다 board_add 의 verify 로 덮어쓴다.
+    /// 실패하면 같은 세션에 이만큼 다시 맡기고, 그래도 실패하면 막힘.
+    /// </summary>
+    public int BoardVerifyRetries { get; set; } = 2;
+
+    public const int BoardVerifyRetriesLimit = 5;
+
+    /// <summary>검증 명령 한 번의 시간 상한(분).</summary>
+    public int BoardVerifyTimeoutMinutes { get; set; } = 10;
+
+    /// <summary>저장소마다 기본 검증 명령. 경로는 원본 저장소의 맨 위 폴더.</summary>
+    public List<BoardVerifyRepo> BoardVerify { get; set; } = [];
+
+    /// <summary>이 저장소(맨 위 폴더)의 기본 검증 명령. 없으면 null.</summary>
+    public string? VerifyCommandFor(string root) =>
+        BoardVerify.FirstOrDefault(v => SamePath(v.Path, root))?.Command is { Length: > 0 } c ? c : null;
+
+    /// <summary>저장소의 기본 검증 명령을 바꾼다. 빈 글이면 지운다.</summary>
+    public void SetVerifyCommand(string root, string command)
+    {
+        BoardVerify.RemoveAll(v => SamePath(v.Path, root));
+        command = command.Trim();
+        if (command.Length > 0) BoardVerify.Add(new BoardVerifyRepo { Path = root, Command = command });
+    }
+
+    private static bool SamePath(string a, string b) =>
+        string.Equals(a.Replace('/', '\\').TrimEnd('\\'), b.Replace('/', '\\').TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+
     /// <summary>세션 하나가 한 시간에 넘길 수 있는 횟수.</summary>
     public int SessionMaxPerHour { get; set; } = 10;
 
@@ -117,6 +154,10 @@ public sealed class DelegateOptions
         AutoTimeLimitMinutes = Math.Clamp(AutoTimeLimitMinutes, 5, 240);
         AgentMaxPerHour = Math.Clamp(AgentMaxPerHour, 1, MaxPerHourLimit);
         SessionMaxPerHour = Math.Clamp(SessionMaxPerHour, 1, SessionPerHourLimit);
+        BoardVerifyRetries = Math.Clamp(BoardVerifyRetries, 0, BoardVerifyRetriesLimit);
+        BoardVerifyTimeoutMinutes = Math.Clamp(BoardVerifyTimeoutMinutes, 1, 60);
+        BoardVerify ??= [];
+        BoardVerify.RemoveAll(v => string.IsNullOrWhiteSpace(v.Path) || string.IsNullOrWhiteSpace(v.Command));
         ExtraInstructions ??= "";
         Repos ??= [];
         Repos.RemoveAll(r => string.IsNullOrWhiteSpace(r.Path));

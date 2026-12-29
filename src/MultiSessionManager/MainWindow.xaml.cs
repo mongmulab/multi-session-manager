@@ -151,6 +151,7 @@ public partial class MainWindow : Window
             _taskBoard = new Delegation.TaskBoard(_relay, Delegation.TaskBoard.DefaultFile());
             _taskBoard.Changed += () => Dispatcher.BeginInvoke(UpdateBoardStatus);
             _taskBoard.Spawn = SpawnBoardWorktreeAsync;
+            WireBoardVerify(_taskBoard);
             Dispatcher.BeginInvoke(UpdateBoardStatus);
             _chains.StepStarted += OnChainStep;
             _chains.Finished += OnChainFinished;

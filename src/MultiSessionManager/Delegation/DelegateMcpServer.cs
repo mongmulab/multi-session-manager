@@ -119,7 +119,8 @@ public sealed class DelegateMcpServer
                 + "For larger work there is a shared task board: board_add puts a task on it, board_assign hands a task to a session (like ask_session, "
                 + "and the task becomes done with that session's answer), board_update changes a task's status, and board_list shows every task; "
                 + "with wait_seconds it waits until the assigned tasks finish. All sessions see the same board. "
-                + "board_assign with new_session gives a file-editing task its own git worktree and a new session, so parallel edits stay apart.");
+                + "board_assign with new_session gives a file-editing task its own git worktree and a new session, so parallel edits stay apart. "
+                + "A task can carry a verify command (board_add verify, or the repository's default): it must pass before the task is done.");
         return new JsonObject
         {
             ["protocolVersion"] = asked is not null && KnownProtocols.Contains(asked) ? asked : KnownProtocols[0],
@@ -202,7 +203,10 @@ public sealed class DelegateMcpServer
                 + "the session that gets it does not see your conversation.",
             ["inputSchema"] = Schema(
                 ("title", Str("One line, up to " + TaskBoard.MaxTitleChars + " characters.")),
-                ("detail", Str("What exactly to do and how to tell it is done, up to " + TaskBoard.MaxDetailChars + " characters (optional)."))),
+                ("detail", Str("What exactly to do and how to tell it is done, up to " + TaskBoard.MaxDetailChars + " characters (optional).")),
+                ("verify", Str("A command (cmd.exe) that must exit 0 in the task's folder before the task counts as done, such as dotnet test (optional). "
+                    + "The app runs it after the answer, after the repository's own check if the user set one (it adds to that check, never replaces it); "
+                    + "on failure it hands the task back to the same session with the output."))),
         },
         new JsonObject
         {

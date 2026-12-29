@@ -22,6 +22,18 @@
                     <TextBlock x:Name="PlannerLabel" Text="{l:T board.planner}" VerticalAlignment="Center" Margin="0,0,10,0" />
                     <ComboBox x:Name="PlannerBox" Grid.Column="1" AutomationProperties.LabeledBy="{Binding ElementName=PlannerLabel}" />
                 </Grid>
+                <!-- 고른 세션의 저장소에 둔 검증 명령. 맡은 일이 답하면 그 일의 폴더에서 돌려 통과해야 끝남. -->
+                <Grid Margin="0,6,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="VerifyLabel" Text="{l:T board.verifyHeading}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                    <TextBox x:Name="VerifyBox" Grid.Column="1" VerticalContentAlignment="Center" AutomationProperties.LabeledBy="{Binding ElementName=VerifyLabel}" />
+                    <Button x:Name="VerifySaveButton" Grid.Column="2" Content="{l:T board.verifySave}" Padding="10,2" Margin="8,0,0,0" Click="OnSaveVerify" />
+                </Grid>
+                <TextBlock x:Name="VerifyInfo" Text="{l:T board.verifyHint}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,0" />
                 <TextBox x:Name="GoalBox" Margin="0,6,0,0" Height="70" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
                          AutomationProperties.Name="{l:T board.goal}" />
                 <CheckBox x:Name="WorktreeBox" Content="{l:T board.splitWorktrees}" Margin="0,6,0,0" Foreground="{StaticResource TextBrush}" />

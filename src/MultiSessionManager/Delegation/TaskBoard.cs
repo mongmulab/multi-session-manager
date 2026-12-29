@@ -34,6 +34,22 @@ public sealed class BoardTask
 
     public bool HasWorktree => Folder is not null && !WorktreeRemoved;
 
+    /// <summary>board_add 의 verify: 이 일에 더하는 검증 명령. 저장소 명령을 대신하지 않고 그 뒤에 돈다.</summary>
+    public string? Verify { get; set; }
+    /// <summary>맡길 때 정해진 저장소 검증 명령(사람이 정한 것)과 검증을 돌릴 폴더.</summary>
+    public string? VerifyCommand { get; set; }
+    public string? VerifyFolder { get; set; }
+    /// <summary>검증이 실패해 같은 세션에 다시 맡긴 횟수.</summary>
+    public int Retries { get; set; }
+    /// <summary>검증 명령을 돌리는 중(상태는 진행 중).</summary>
+    public bool Verifying { get; set; }
+    /// <summary>검증 결과 한 줄(통과 · 다시 맡김 · 실패와 출력 끝).</summary>
+    public string? VerifyNote { get; set; }
+
+    /// <summary>돌릴 검증 명령: 저장소 명령, 그다음 이 일의 명령. 모두 통과해야 끝남.</summary>
+    public IReadOnlyList<string> VerifyCommands =>
+        new[] { VerifyCommand, Verify }.OfType<string>().Where(c => c.Length > 0).Distinct().ToList();
+
     public string? MergeCommand => Root is null || Branch is null ? null : $"git -C \"{Root}\" merge {Branch}";
 }
 
@@ -57,6 +73,7 @@ public sealed class TaskBoard
     public const int MaxTitleChars = 200;
     public const int MaxDetailChars = 3000;
     public const int MaxWaitSeconds = 600;
+    public const int MaxVerifyChars = 500;
 
     private readonly SessionRelay _relay;
     private readonly string? _file;
@@ -71,6 +88,18 @@ public sealed class TaskBoard
     /// 인자: 맡기는 세션 · 일 · CLI · 요청 글 · 첫 입력 만들기(세션 · 브랜치를 받는다. 세션을 만든 바로 그 자리에서 불러 첫 입력으로 준다. null 이면 세션 · 작업 트리를 거둔다).
     /// </summary>
     public Func<Session, BoardTask, string, string, Func<Session, string, string?>, Task<(BoardSpawn? Spawn, string? Error)>>? Spawn { get; set; }
+
+    /// <summary>폴더가 든 저장소의 기본 검증 명령(설정). 없으면 null. 앱이 준다.</summary>
+    public Func<string, Task<string?>> RepoVerify { get; set; } = _ => Task.FromResult<string?>(null);
+
+    /// <summary>검증 명령을 그 폴더에서 돌린다(시험에서 바꾼다).</summary>
+    public Func<string, string, Task<VerifyResult>> RunVerify { get; set; } = (folder, command) => VerifyRunner.RunAsync(folder, command, TimeSpan.FromMinutes(10));
+
+    /// <summary>검증이 실패하면 같은 세션에 다시 맡길 횟수(설정).</summary>
+    public Func<int> VerifyRetries { get; set; } = () => 2;
+
+    /// <summary>답이 온 뒤 맡은 세션의 턴이 끝나기를 이만큼까지 기다렸다가 검증한다.</summary>
+    public TimeSpan IdleWait { get; set; } = TimeSpan.FromMinutes(5);
 
     /// <summary>판이 바뀌었다(창 · 상태줄 갱신용).</summary>
     public event Action? Changed;
@@ -100,7 +129,7 @@ public sealed class TaskBoard
         {
             return tool switch
             {
-                AddTool => Add(from.Title, Text(arguments, "title", MaxTitleChars + 1), Text(arguments, "detail", MaxDetailChars + 1)),
+                AddTool => Add(from.Title, Text(arguments, "title", MaxTitleChars + 1), Text(arguments, "detail", MaxDetailChars + 1), Text(arguments, "verify", MaxVerifyChars + 1)),
                 ListTool => (await ListAsync(Wait(arguments)), false),
                 AssignTool => Text(arguments, "new_session", 20) is { Length: > 0 } agent
                     ? await AssignNewAsync(from, Text(arguments, "task_id", 50), agent)
@@ -117,10 +146,12 @@ public sealed class TaskBoard
 
     // ── 도구 ──
 
-    public (string, bool) Add(string by, string title, string detail)
+    public (string, bool) Add(string by, string title, string detail, string verify = "")
     {
         title = SessionRelay.Clean(title).Replace('\n', ' ');
         detail = SessionRelay.Clean(detail);
+        verify = SessionRelay.Clean(verify).Replace('\n', ' ');
+        if (verify.Length > MaxVerifyChars) return (Loc.F("board.tooLong", MaxVerifyChars), true);
         if (title.Length == 0) return (Loc.T("board.needTitle"), true);
         if (title.Length > MaxTitleChars) return (Loc.F("board.tooLong", MaxTitleChars), true);
         if (detail.Length > MaxDetailChars) return (Loc.F("board.tooLong", MaxDetailChars), true);
@@ -128,6 +159,7 @@ public sealed class TaskBoard
         var task = new BoardTask
         {
             Id = NewId(), Title = title, Detail = detail, CreatedBy = by, CreatedAt = Now(), UpdatedAt = Now(),
+            Verify = verify.Length > 0 ? verify : null,
         };
         _tasks.Add(task);
         AppLog.Info($"작업판 추가 {task.Id} {title.Length}자");
@@ -163,6 +195,8 @@ public sealed class TaskBoard
             if (t.Branch is not null) sb.Append('\n').Append("  ").Append(t.WorktreeRemoved ? Loc.F("board.worktreeGone", t.Branch) : Loc.F("board.worktreeLine", t.Folder ?? "", t.Branch));
             if (t.Detail.Length > 0) sb.Append('\n').Append("  ").Append(Loc.T("board.detail")).Append(' ').Append(t.Detail.Replace("\n", "\n  "));
             if (t.Result is not null) sb.Append('\n').Append("  ").Append(Loc.T("board.result")).Append(' ').Append(t.Result.Replace("\n", "\n  "));
+            if (t.VerifyNote is not null) sb.Append('\n').Append("  ").Append(Loc.T("board.verifyLabel")).Append(' ').Append(t.VerifyNote.Replace("\n", "\n  "));
+            else if (t.VerifyCommands.Count > 0 && t.Status != BoardStatus.Done) sb.Append('\n').Append("  ").Append(Loc.T("board.verifyLabel")).Append(' ').Append(string.Join(" · ", t.VerifyCommands));
         }
         return sb.ToString();
     }
@@ -172,9 +206,12 @@ public sealed class TaskBoard
         if (Find(id) is not { } task) return (Loc.F("board.unknown", id), true);
         if (task.Status == BoardStatus.Doing) return (Loc.F("board.alreadyDoing", task.Id, task.AssigneeTitle ?? ""), true);
         if (task.Status == BoardStatus.Done) return (Loc.F("board.alreadyDone", task.Id), true);
-        var message = task.Title + (task.Detail.Length > 0 ? "\n\n" + task.Detail : "");
+        var folder = _relay.Find(session)?.WorkingDirectory;
+        var verify = folder is null ? null : await RepoCommand(folder);
+        var message = Message(task, verify);
         var (text, error, request) = await _relay.AskAsync(from, session, message, confirm, Loc.F("board.label", task.Id));
         if (error || request is null) return (text, true);
+        StartVerify(task, verify, folder);
         task.Status = BoardStatus.Doing;
         task.AssigneeId = request.ToId;
         task.AssigneeTitle = request.ToTitle;
@@ -194,7 +231,9 @@ public sealed class TaskBoard
         if (task.Status == BoardStatus.Done) return (Loc.F("board.alreadyDone", task.Id), true);
         if (Spawn is null) return (Loc.T("board.worktreeOff"), true);
         if (_relay.CheckReserve(from) is { } refused) return (refused, true);
-        var message = task.Title + (task.Detail.Length > 0 ? "\n\n" + task.Detail : "");
+        // 작업 트리는 맡기는 세션의 저장소에 생기므로 기본 검증 명령도 그 저장소의 것이다.
+        var verify = await RepoCommand(from.WorkingDirectory);
+        var message = Message(task, verify);
         RelayRequest? request = null;
         string? refusal = null;
         var (spawn, error) = await Spawn(from, task, agent.Trim().ToLowerInvariant(), message, (session, branch) =>
@@ -214,6 +253,7 @@ public sealed class TaskBoard
         task.Folder = spawn.Folder;
         task.Branch = spawn.Branch;
         task.WorktreeRemoved = false;
+        StartVerify(task, verify, spawn.Folder);
         task.UpdatedAt = Now();
         AppLog.Info($"작업판 맡김(작업 트리) {task.Id} → {spawn.Session.Id} {spawn.Branch} {request.Id}");
         Save();
@@ -242,7 +282,7 @@ public sealed class TaskBoard
         task.Status = s;
         if (note.Length > 0) task.Result = note;
         // 다시 할 일로 돌리면 맡긴 것을 잊는다(다른 세션에 다시 맡길 수 있게).
-        if (s == BoardStatus.Todo) { task.AssigneeId = null; task.AssigneeTitle = null; task.RequestId = null; }
+        if (s == BoardStatus.Todo) { task.AssigneeId = null; task.AssigneeTitle = null; task.RequestId = null; StartVerify(task, null, null); }
         task.UpdatedAt = Now();
         Save();
         return (Loc.F("board.updated", task.Id, StatusText(s)), false);
@@ -275,6 +315,22 @@ public sealed class TaskBoard
     {
         // 답이 턴 끝보다 늦게 오면(이미 "답 없이 끝남") 답으로 고쳐 적는다.
         if (_tasks.FirstOrDefault(t => t.RequestId == request.Id && (t.Status == BoardStatus.Doing || request.Answer is not null)) is not { } task) return;
+        if (task.Verifying)
+        {
+            // 검증하는 사이 늦게 온 답. 결과만 고쳐 적고 판정은 검증에 맡긴다.
+            if (request.Answer is { } late) { task.Result = late; Save(); }
+            return;
+        }
+        if (task.Status == BoardStatus.Doing && task.VerifyCommands is { Count: > 0 } commands && task.VerifyFolder is { } folder && !request.Gone && !request.Failed)
+        {
+            task.Verifying = true;
+            task.Result = request.Answer ?? Loc.F("board.noAnswer", request.ToTitle);
+            task.VerifyNote = Loc.F("board.verifyWaiting", string.Join(" · ", commands));
+            task.UpdatedAt = Now();
+            Save();
+            _ = VerifyAsync(task, request, commands, folder);
+            return;
+        }
         if (request.Answer is { } answer)
         {
             task.Status = BoardStatus.Done;
@@ -294,6 +350,105 @@ public sealed class TaskBoard
         task.UpdatedAt = Now();
         AppLog.Info($"작업판 {task.Id} {task.Status}");
         Save();
+    }
+
+    // ── 검증 ──
+
+    private async Task<string?> RepoCommand(string folder)
+    {
+        try { return await RepoVerify(folder); }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException) { return null; }
+    }
+
+    private static string Message(BoardTask task, string? repo)
+    {
+        var commands = new[] { repo, task.Verify }.OfType<string>().Distinct().ToList();
+        return task.Title + (task.Detail.Length > 0 ? "\n\n" + task.Detail : "")
+            + (commands.Count == 0 ? "" : "\n\n" + Loc.F("board.verifyLine", string.Join("`, `", commands)));
+    }
+
+    private static void StartVerify(BoardTask task, string? command, string? folder)
+    {
+        task.VerifyCommand = command;
+        task.VerifyFolder = folder;
+        task.Retries = 0;
+        task.Verifying = false;
+        task.VerifyNote = null;
+    }
+
+    /// <summary>
+    /// 맡은 세션이 답했다(또는 답 없이 턴을 마쳤다). 턴이 끝나기를 기다렸다가 그 일의 폴더에서 검증 명령을 돌린다.
+    /// 통과하면 끝남. 실패하면 출력 끝을 붙여 같은 세션에 다시 맡기고(설정한 횟수까지), 다 쓰면 막힘.
+    /// </summary>
+    private async Task VerifyAsync(BoardTask task, RelayRequest request, IReadOnlyList<string> commands, string folder)
+    {
+        await WaitIdleAsync(task.AssigneeId);
+        if (!Current(task, request)) { task.Verifying = false; return; }
+        AppLog.Info($"작업판 검증 {task.Id} {folder} {commands.Count}개");
+        // 차례로 돌리고 처음 실패한 것에서 멈춘다.
+        var command = commands[0];
+        var result = new VerifyResult(true, 0, false, "");
+        foreach (var c in commands)
+        {
+            command = c;
+            task.VerifyNote = Loc.F("board.verifying", c);
+            Save();
+            try { result = await RunVerify(folder, c); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { result = new VerifyResult(false, -1, false, ex.Message); }
+            if (!Current(task, request)) { task.Verifying = false; return; }
+            if (!result.Passed) break;
+        }
+        if (result.Passed) command = string.Join(" · ", commands);
+        var why = result.TimedOut ? Loc.T("board.verifyTimeout") : Loc.F("board.verifyExit", result.ExitCode);
+        AppLog.Info($"작업판 검증 {task.Id} {(result.Passed ? "통과" : "실패 " + why)}");
+        if (result.Passed)
+        {
+            task.Verifying = false;
+            task.Status = BoardStatus.Done;
+            task.VerifyNote = task.Retries == 0 ? Loc.F("board.verifyPassed", command) : Loc.F("board.verifyPassedAfter", command, task.Retries);
+            task.UpdatedAt = Now();
+            Save();
+            return;
+        }
+        var max = Math.Max(0, VerifyRetries());
+        if (task.Retries < max && task.AssigneeId is { } id && _relay.Find(id) is { } session)
+        {
+            if (!_relay.CanReceive(session)) await WaitIdleAsync(id);
+            var tail = result.Output.Length > 2000 ? "…\n" + result.Output[^2000..] : result.Output;
+            var again = _relay.CanReceive(session)
+                ? await _relay.SendAsync(request.FromId, session, Loc.F("board.verifyRetryMessage", command, why, tail.Length > 0 ? tail : "-", task.Title),
+                    Loc.F("board.label", task.Id) + " · " + Loc.T("board.verifyHead"))
+                : null;
+            if (again is not null && Current(task, request))
+            {
+                task.Retries++;
+                task.Verifying = false;
+                task.RequestId = again.Id;
+                AppLog.Info($"작업판 다시 맡김 {task.Id} → {session.Id} {again.Id} {task.Retries}/{max} 출력 {tail.Length}자");
+                task.VerifyNote = Loc.F("board.verifyRetry", command, why, task.Retries, max);
+                task.UpdatedAt = Now();
+                Save();
+                return;
+            }
+        }
+        task.Verifying = false;
+        task.Status = BoardStatus.Blocked;
+        var output = result.Output.Length > 1500 ? "…\n" + result.Output[^1500..] : result.Output;
+        task.VerifyNote = Loc.F("board.verifyFailed", command, why, task.Retries) + (output.Length > 0 ? "\n" + output : "");
+        task.UpdatedAt = Now();
+        Save();
+    }
+
+    /// <summary>검증하는 사이 사람이 일을 지우거나 상태를 바꾸지 않았는지.</summary>
+    private bool Current(BoardTask task, RelayRequest request) =>
+        _tasks.Contains(task) && task.RequestId == request.Id && task.Status == BoardStatus.Doing;
+
+    /// <summary>세션이 입력을 기다릴 때까지(턴 끝) 기다린다. 세션이 없거나 시간이 지나면 그냥 돌아온다.</summary>
+    private async Task WaitIdleAsync(string? sessionId)
+    {
+        var until = DateTimeOffset.UtcNow + IdleWait;
+        while (sessionId is not null && _relay.Find(sessionId) is { } s && !_relay.CanReceive(s) && DateTimeOffset.UtcNow < until)
+            await Task.Delay(500);
     }
 
     // ── 안쪽 ──
@@ -345,6 +500,7 @@ public sealed class TaskBoard
             // 앱이 꺼지면 맡긴 요청의 답을 받을 길이 없다. 진행 중이던 것은 막힘으로 둔다.
             foreach (var t in tasks.Where(t => t.Status == BoardStatus.Doing))
             {
+                t.Verifying = false;
                 t.Status = BoardStatus.Blocked;
                 t.Result = Loc.T("board.restarted");
             }

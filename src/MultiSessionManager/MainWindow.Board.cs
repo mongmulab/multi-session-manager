@@ -53,6 +53,22 @@ public partial class MainWindow
         return (new BoardSpawn(session, root, created.Path, created.Branch), null);
     }
 
+    /// <summary>폴더가 든 저장소의 맨 위(작업 트리라면 원본 저장소). 저장소가 아니면 null.</summary>
+    private static string? BoardRepoRoot(string folder)
+    {
+        var found = Git.GitWorktree.RepositoryRoot(folder);
+        return found is null ? null : Git.GitDiff.MainRepository(found) ?? found;
+    }
+
+    /// <summary>작업판 검증: 저장소 기본 명령 · 돌리기 · 다시 맡길 횟수를 설정에 잇는다.</summary>
+    private void WireBoardVerify(TaskBoard board)
+    {
+        board.RepoVerify = async folder => App.Settings.Delegate.BoardVerify.Count > 0 && await Task.Run(() => BoardRepoRoot(folder)) is { } root
+            ? App.Settings.Delegate.VerifyCommandFor(root) : null;
+        board.RunVerify = (folder, command) => VerifyRunner.RunAsync(folder, command, TimeSpan.FromMinutes(App.Settings.Delegate.BoardVerifyTimeoutMinutes));
+        board.VerifyRetries = () => App.Settings.Delegate.BoardVerifyRetries;
+    }
+
     private static string FreeWorktreeName(string root, string name)
     {
         var candidate = name;
