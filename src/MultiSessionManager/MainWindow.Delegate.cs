@@ -199,6 +199,7 @@ public partial class MainWindow
         _boardWindow.GoTo += BoardGoTo;
         _boardWindow.Diff += BoardDiff;
         _boardWindow.Merge += BoardCopyMerge;
+        _boardWindow.MergeAll += () => _ = BoardMergeAllAsync();
         _boardWindow.Clean += t => _ = BoardRemoveWorktreeAsync(t);
         _boardWindow.LoadVerify = async s =>
         {

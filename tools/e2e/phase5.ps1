@@ -11,6 +11,7 @@
     [switch]$SkipWorktrees,
     [switch]$SkipVerify,
     [switch]$SkipOrder,
+    [switch]$SkipMerge,
     [switch]$ReuseConfig  # 앞에서 만든 시험 설정을 그대로 쓴다(복사에 10분쯤 걸린다)
 )
 # 5단계 E2E: 세션 오케스트레이션(0.14) 세 가지를 실제 앱 화면으로 끝까지 돌린다.
@@ -20,6 +21,7 @@
 #  E. 작업판 작업 트리: planner(git 저장소)가 일 둘을 new_session 으로 맡김 → 일마다 작업 트리 · 새 Claude 세션 → 각자 커밋 → 끝남 → 창에서 합치는 명령 · 작업 트리 지우기
 #  F. 작업판 검증: 작업판 창에서 planner 저장소의 검증 명령 저장 → 일 하나를 작업 트리 · 새 세션에 → 앱 검증이 처음엔 일부러 실패 → 같은 세션에 출력과 함께 다시 맡김 → 두 번째 검증 통과 → 끝남
 #  G. 작업판 순서 · 예약: planner 가 앞선 일(after)이 있는 일 둘을 한꺼번에 new_session 으로 맡김 → 둘째는 예약(확인은 그때 한 번) → 첫째가 끝나면 앱이 묻지 않고 둘째를 첫째 브랜치에서 시작
+#  H. 끝난 일 합치기(G 뒤): 저장소 검증 명령을 두고 작업판 창 [끝난 일 합치기] → 확인 → 순서대로 main 에 합침 → 검증 통과 → 작업 트리 지우기 확인
 #  D. 작업판 · 나눠 맡기기: 작업판 창에서 planner 에 목표 → board_add · board_assign → worker 답 → 작업판에 끝남 · 결과 → planner 가 모아 보고
 # Claude 는 시험용 설정(acceptEdits, Haiku). Codex 는 사용자 설정 그대로라, 끝나면 시험이 만든 Codex 대화 · 신뢰 항목을 지운다.
 $ErrorActionPreference = "Stop"
@@ -633,6 +635,29 @@ try {
             $contains = if ($first -and $second) { git -C $plan merge-base --is-ancestor $first.Branch $second.Branch; $LASTEXITCODE -eq 0 } else { $false }
             Check "순서: 둘째 브랜치에 첫째 커밋이 들어 있음" $contains "$($first.Branch) → $($second.Branch)"
             Save-MsmShot $app (Join-Path $OutDir "p5_g_order.png")
+            if (-not $SkipMerge -and $ok) {
+                # H. 합친 뒤 돌릴 저장소 검증 명령(둘째 일의 줄이 main 에 들어왔는지).
+                (ById $bw "VerifyBox").GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue("findstr /c:epsilon delta.txt")
+                Press (ById $bw "VerifySaveButton"); Start-Sleep -Seconds 1
+                $script:mergeText = ""; $script:cleanText = ""
+                Press (ById $bw "MergeAllButton")
+                $asked = WaitUntil { foreach ($w in Windows) { $b = Buttons $w "합치기"; if ($b.Count) { $script:mergeText = AllText $w; Press $b[0]; return $true } }; $false } 20
+                Check "합치기: 확인 창에 두 일 · main · 검증 명령" ($asked -and $script:mergeText -match 'main' -and $script:mergeText -match [regex]::Escape($first.Branch) -and $script:mergeText -match [regex]::Escape($second.Branch) -and $script:mergeText -match 'findstr') "$($script:mergeText)"
+                $cleanAsked = WaitUntil { foreach ($w in Windows) { $b = Buttons $w "지우기"; if ($b.Count) { $script:cleanText = AllText $w; Press $b[0]; return $true } }; $false } 120
+                Check "합치기: 검증 통과 뒤 작업 트리 지우기를 물음" ($cleanAsked -and $script:cleanText -match '합친 일의 작업 트리') "$($script:cleanText)"
+                $merged = WaitUntil { @(& $tasksNow | Where-Object { $_.Id -in @($first.Id, $second.Id) -and $_.MergedInto -eq 'main' -and $_.WorktreeRemoved }).Count -eq 2 } 60
+                Check "합치기: 판에 두 일 모두 main 에 합침 · 작업 트리 지움" $merged (((& $tasksNow) | ForEach-Object { "$($_.Id) $($_.MergedInto) $($_.WorktreeRemoved)" }) -join " // ")
+                $rootLines = @(Get-Content (Join-Path $plan "delta.txt") -ErrorAction SilentlyContinue)
+                Check "합치기: main 에 delta · epsilon" ($rootLines -contains "delta" -and $rootLines -contains "epsilon") ($rootLines -join "|")
+                $subjects = @(git -C $plan log --format=%s -n 5)
+                $order = @($subjects | Where-Object { $_ -like "작업판 t-*" })
+                Check "합치기: 합치기 커밋이 순서대로(첫째 다음 둘째)" ($order.Count -ge 2 -and $order[0] -like "*$($second.Id)*" -and $order[1] -like "*$($first.Id)*") ($subjects -join " // ")
+                $left = @(git -C $plan branch --list "msm/board-*")
+                Check "합치기: 두 일의 브랜치 · 폴더가 지워짐" (-not (Test-Path $first.Folder) -and -not (Test-Path $second.Folder) -and -not ($left -match [regex]::Escape($second.Branch))) ($left -join ",")
+                $info = (ById $bw "MergeInfoText").Current.Name
+                Check "합치기: 창에 결과 한 줄(합쳤습니다 · 검증 통과)" ($info -match '합쳤습니다' -and $info -match '검증 통과') $info
+                Save-MsmShot $app (Join-Path $OutDir "p5_h_merge.png")
+            }
             try { $bw.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() } catch { }
         }
     }

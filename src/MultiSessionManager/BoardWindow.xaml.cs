@@ -23,6 +23,7 @@ public partial class BoardWindow : Window
     public event Action<BoardTask>? Diff;
     public event Action<BoardTask>? Merge;
     public event Action<BoardTask>? Clean;
+    public event Action? MergeAll;
 
     /// <summary>세션의 저장소(맨 위 폴더)와 그 저장소의 검증 명령. 저장소가 아니면 Root 가 null.</summary>
     public Func<Session, Task<(string? Root, string? Command)>>? LoadVerify { get; set; }
@@ -127,6 +128,7 @@ public partial class BoardWindow : Window
         MergeButton.IsEnabled = t is { HasWorktree: true };
         CleanButton.IsEnabled = t is { HasWorktree: true };
         MarkDoneButton.IsEnabled = t is { Status: BoardStatus.Blocked } or { Unconfirmed: true };
+        MergeAllButton.IsEnabled = _board.Tasks.Any(BoardMerge.Mergeable);
     }
 
     private void OnGoTo(object sender, RoutedEventArgs e) { if (SelectedTask is { } t) GoTo?.Invoke(t); }
@@ -136,6 +138,16 @@ public partial class BoardWindow : Window
     private void OnMerge(object sender, RoutedEventArgs e) { if (SelectedTask is { } t) Merge?.Invoke(t); }
 
     private void OnClean(object sender, RoutedEventArgs e) { if (SelectedTask is { } t) Clean?.Invoke(t); }
+
+    private void OnMergeAll(object sender, RoutedEventArgs e) => MergeAll?.Invoke();
+
+    /// <summary>합치기 결과(또는 막힌 까닭)를 버튼 옆에 둔다.</summary>
+    public void ShowMergeInfo(string text, bool error)
+    {
+        MergeInfoText.Text = text;
+        MergeInfoText.Foreground = error ? new SolidColorBrush(Color.FromRgb(0xF4, 0x87, 0x71)) : (Brush)FindResource("SubtleTextBrush");
+        MergeInfoText.Visibility = Visibility.Visible;
+    }
 
     /// <summary>사람이 결과를 보고 끝남으로 확인한다. 뒤에 예약된 일이 있으면 이어진다.</summary>
     private void OnMarkDone(object sender, RoutedEventArgs e) { if (SelectedTask is { } t) _board.Update(t.Id, "done", ""); }
@@ -165,7 +177,7 @@ public partial class BoardWindow : Window
                     Text = OneLine(line, 200), FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0),
                     Foreground = (Brush)FindResource(t.Result is null ? "SubtleTextBrush" : "TextBrush"),
                 });
-            var order = new[] { t.After.Count > 0 && t.Status != BoardStatus.Done ? _board.AfterText(t) : null, _board.QueueText(t), _board.UsageText(t) }.OfType<string>().ToList();
+            var order = new[] { t.After.Count > 0 && t.Status != BoardStatus.Done ? _board.AfterText(t) : null, _board.QueueText(t), _board.UsageText(t), TaskBoard.MergeText(t) }.OfType<string>().ToList();
             if (order.Count > 0)
                 panel.Children.Add(new TextBlock
                 {

@@ -56,6 +56,12 @@
             <Button x:Name="MarkDoneButton" Content="{l:T board.markDone}" Padding="10,4" Margin="8,0,0,0" Click="OnMarkDone" ToolTip="{l:T board.markDoneTip}" />
         </StackPanel>
 
+        <!-- 끝난 일 합치기: 끝난 일의 작업 트리 브랜치를 저장소 브랜치에 순서대로 합친다. 결과 한 줄을 옆에 둔다. -->
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+            <Button x:Name="MergeAllButton" DockPanel.Dock="Left" Content="{l:T board.mergeAll}" Padding="10,4" Click="OnMergeAll" ToolTip="{l:T board.mergeAllTip}" VerticalAlignment="Top" />
+            <TextBlock x:Name="MergeInfoText" Margin="10,0,0,0" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center" Visibility="Collapsed" />
+        </DockPanel>
+
         <TextBlock x:Name="CountText" DockPanel.Dock="Top" Margin="0,10,0,4" FontWeight="SemiBold" />
         <ListBox x:Name="TaskList" Background="Transparent" BorderBrush="{StaticResource BorderBrush}" Foreground="{StaticResource TextBrush}"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch"

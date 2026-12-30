@@ -34,6 +34,12 @@ public sealed class BoardTask
 
     public bool HasWorktree => Folder is not null && !WorktreeRemoved;
 
+    /// <summary>작업판 창의 [끝난 일 합치기]로 저장소 브랜치에 합친 때와 그 브랜치. 되돌리면 비운다.</summary>
+    public DateTimeOffset? MergedAt { get; set; }
+    public string? MergedInto { get; set; }
+    /// <summary>합치다 막힌 까닭(충돌 파일 등). 다시 합치면 비운다.</summary>
+    public string? MergeNote { get; set; }
+
     /// <summary>board_add 의 verify: 이 일에 더하는 검증 명령. 저장소 명령을 대신하지 않고 그 뒤에 돈다.</summary>
     public string? Verify { get; set; }
     /// <summary>맡길 때 정해진 저장소 검증 명령(사람이 정한 것)과 검증을 돌릴 폴더.</summary>
@@ -255,6 +261,10 @@ public sealed class TaskBoard
         return (before.Count > 0 ? Loc.F("board.addedAfter", task.Id, string.Join(", ", before)) : Loc.F("board.added", task.Id), false);
     }
 
+    /// <summary>합친 사실 또는 합치다 막힌 까닭 한 줄. 없으면 null.</summary>
+    public static string? MergeText(BoardTask t) =>
+        t.MergedInto is { } into ? Loc.F("board.mergedLine", into) : t.MergeNote is { } note ? Loc.F("board.mergeNoteLine", note) : null;
+
     /// <summary>아직 끝남이 아닌 앞선 일.</summary>
     public IReadOnlyList<BoardTask> Pending(BoardTask task) =>
         task.After.Select(Find).OfType<BoardTask>().Where(t => t.Status != BoardStatus.Done || t.Unconfirmed).ToList();
@@ -293,6 +303,7 @@ public sealed class TaskBoard
             if (UsageText(t) is { } usage) sb.Append('\n').Append("  ").Append(usage);
             if (QueueText(t) is { } queued) sb.Append('\n').Append("  ").Append(queued);
             if (t.Branch is not null) sb.Append('\n').Append("  ").Append(t.WorktreeRemoved ? Loc.F("board.worktreeGone", t.Branch) : Loc.F("board.worktreeLine", t.Folder ?? "", t.Branch));
+            if (MergeText(t) is { } merged) sb.Append('\n').Append("  ").Append(merged);
             if (t.Detail.Length > 0) sb.Append('\n').Append("  ").Append(Loc.T("board.detail")).Append(' ').Append(t.Detail.Replace("\n", "\n  "));
             if (t.Result is not null) sb.Append('\n').Append("  ").Append(Loc.T("board.result")).Append(' ').Append(t.Result.Replace("\n", "\n  "));
             if (t.VerifyNote is not null) sb.Append('\n').Append("  ").Append(Loc.T("board.verifyLabel")).Append(' ').Append(t.VerifyNote.Replace("\n", "\n  "));
@@ -422,6 +433,42 @@ public sealed class TaskBoard
     {
         if (Find(id) is not { } task) return;
         task.WorktreeRemoved = true;
+        task.UpdatedAt = Now();
+        Save();
+    }
+
+    /// <summary>합친 일을 적는다(합침 · 이미 들어 있음).</summary>
+    public void MarkMerged(IEnumerable<string> ids, string into)
+    {
+        foreach (var id in ids)
+            if (Find(id) is { } task)
+            {
+                task.MergedAt = Now();
+                task.MergedInto = into;
+                task.MergeNote = null;
+                task.UpdatedAt = Now();
+            }
+        Save();
+    }
+
+    /// <summary>합치기를 되돌렸다.</summary>
+    public void UnmarkMerged(IEnumerable<string> ids)
+    {
+        foreach (var id in ids)
+            if (Find(id) is { } task)
+            {
+                task.MergedAt = null;
+                task.MergedInto = null;
+                task.UpdatedAt = Now();
+            }
+        Save();
+    }
+
+    /// <summary>합치다 막힌 까닭을 적는다(null 이면 지운다).</summary>
+    public void SetMergeNote(string id, string? note)
+    {
+        if (Find(id) is not { } task) return;
+        task.MergeNote = note;
         task.UpdatedAt = Now();
         Save();
     }
