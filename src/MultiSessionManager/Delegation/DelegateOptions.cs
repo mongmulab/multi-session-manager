@@ -110,11 +110,19 @@ public sealed class DelegateOptions
 
     public const int BoardVerifyRetriesLimit = 5;
 
+    /// <summary>작업판 일마다 토큰 상한(입력 + 출력, 캐시 읽기는 뺀다). 넘으면 그 턴을 멈추고 막힘. 0 이면 보지 않는다.</summary>
+    public long BoardTokenLimit { get; set; }
+
+    public const long BoardTokenLimitMax = 10_000_000;
+
     /// <summary>검증 명령 한 번의 시간 상한(분).</summary>
     public int BoardVerifyTimeoutMinutes { get; set; } = 10;
 
     /// <summary>저장소마다 기본 검증 명령. 경로는 원본 저장소의 맨 위 폴더.</summary>
     public List<BoardVerifyRepo> BoardVerify { get; set; } = [];
+
+    /// <summary>작업판 묶음(작업판 창에서 저장 · 불러오기).</summary>
+    public List<BoardTemplate> BoardTemplates { get; set; } = [];
 
     /// <summary>이 저장소(맨 위 폴더)의 기본 검증 명령. 없으면 null.</summary>
     public string? VerifyCommandFor(string root) =>
@@ -156,7 +164,9 @@ public sealed class DelegateOptions
         SessionMaxPerHour = Math.Clamp(SessionMaxPerHour, 1, SessionPerHourLimit);
         BoardVerifyRetries = Math.Clamp(BoardVerifyRetries, 0, BoardVerifyRetriesLimit);
         BoardVerifyTimeoutMinutes = Math.Clamp(BoardVerifyTimeoutMinutes, 1, 60);
+        BoardTokenLimit = Math.Clamp(BoardTokenLimit, 0, BoardTokenLimitMax);
         BoardVerify ??= [];
+        BoardTemplates = BoardTemplate.Normalize(BoardTemplates);
         BoardVerify.RemoveAll(v => string.IsNullOrWhiteSpace(v.Path) || string.IsNullOrWhiteSpace(v.Command));
         ExtraInstructions ??= "";
         Repos ??= [];

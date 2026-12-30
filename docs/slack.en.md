@@ -33,7 +33,7 @@ From then on, send commands in your direct messages with the bot (Session Manage
 | A session hits an error | ❌ icon and the last screen |
 | A turn finishes (turn on in settings) | ✅ icon and the last screen |
 | A task board task is done (0.21, can be turned off) | ✅ task id and title, the start of the answer, the check result, the session and branch |
-| A task board task is blocked | ⛔ task id and title and why (the end of the output if a check failed) |
+| A task board task is blocked | ⛔ task id and title and why (the end of the output if a check failed, the tokens used at the token limit). With instructing on, **Hand back** and **Mark done** buttons (0.22) |
 | A failed check hands the task back to the same session | 🔁 which try and the end of the failed output |
 | The app hands over a queued task | ▶️ the task and the session |
 | Every open task on the board is finished | 🏁 how many are done and blocked (once) |
@@ -41,6 +41,7 @@ From then on, send commands in your direct messages with the bot (Session Manage
 - By default they are sent only while you are not looking at the app. **Send even while I'm looking at the app** changes that
 - Anything on the screen that looks like a secret (tokens, keys) is masked
 - Turn task board notifications off with **Notify when a task board task finishes or is blocked** in the Slack connection window. Even without Slack, blocked tasks and "all done" arrive as Windows notifications while you are away (click to open the task board)
+- The reply to `board` also has **Hand back** and **Mark done** buttons for each blocked or unconfirmed task (up to 5). These buttons and `board retry` · `board done` work only when instructing is on in the Slack connection window, within the 10-minute limit, like session commands. Merging is never done from Slack (only in the app's task board window)
 
 ## Commands
 
@@ -64,6 +65,8 @@ Turn on **Instruct and approve sessions from Slack** in the Slack connection win
 | `yes` · `no` | Answers the session waiting for approval (Enter · Esc). With more than one waiting, add the number: `yes 2` |
 | `pick 2` · `pick 1 3` | Picks a numbered option on the approval screen, e.g. Claude's "2. Don't ask again" |
 | `stop 2` | Stops what the session is doing (Esc) |
+| `board retry t-1a2b` | Hands a blocked or unconfirmed task back to the session that did it (with why it stopped; time and tokens start over. 0.22) |
+| `board done t-1a2b` | Marks a blocked or unconfirmed task done; queued tasks after it continue (0.22) |
 
 After typing, the bot replies with the end of the screen a moment later, and a ✅ notification arrives when the work is done.
 Korean commands work too: `목록` · `보기` · `도움` · `보내기` · `승인` · `거절` · `선택` · `중지`.

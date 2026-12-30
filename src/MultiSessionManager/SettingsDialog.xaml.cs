@@ -115,6 +115,8 @@ public partial class SettingsDialog : Window
         VerifyRetriesBox.SelectedIndex = Math.Clamp(o.BoardVerifyRetries, 0, Delegation.DelegateOptions.BoardVerifyRetriesLimit);
         foreach (var n in VerifyTimeoutChoices) VerifyTimeoutBox.Items.Add(n.ToString());
         VerifyTimeoutBox.SelectedIndex = Array.IndexOf(VerifyTimeoutChoices, VerifyTimeoutChoices.LastOrDefault(n => n <= o.BoardVerifyTimeoutMinutes, 1));
+        foreach (var n in TokenLimitChoices) TokenLimitBox.Items.Add(n == 0 ? Loc.T("dset.boardTokenLimitOff") : n.ToString("N0"));
+        TokenLimitBox.SelectedIndex = Array.IndexOf(TokenLimitChoices, TokenLimitChoices.LastOrDefault(n => n <= o.BoardTokenLimit, 0));
         foreach (var n in SessionPerHourChoices) SessionPerHourBox.Items.Add(n.ToString());
         SessionPerHourBox.SelectedIndex = Array.IndexOf(SessionPerHourChoices, SessionPerHourChoices.LastOrDefault(n => n <= o.SessionMaxPerHour, 1));
         OnSessionToolChanged(this, new RoutedEventArgs());
@@ -192,6 +194,7 @@ public partial class SettingsDialog : Window
     private static readonly int[] AgentPerHourChoices = [1, 2, 3, 5, 10, 20];
     private static readonly int[] SessionPerHourChoices = [1, 3, 5, 10, 20, 50];
     private static readonly int[] VerifyTimeoutChoices = [1, 3, 5, 10, 20, 30, 60];
+    private static readonly long[] TokenLimitChoices = [0, 100_000, 200_000, 500_000, 1_000_000, 2_000_000, 5_000_000];
 
     private void OnSessionToolChanged(object sender, RoutedEventArgs e)
     {
@@ -253,6 +256,7 @@ public partial class SettingsDialog : Window
         options.BoardWorktrees = BoardWorktreesBox.IsChecked == true;
         options.BoardVerifyRetries = Math.Max(0, VerifyRetriesBox.SelectedIndex);
         options.BoardVerifyTimeoutMinutes = VerifyTimeoutChoices[Math.Max(0, VerifyTimeoutBox.SelectedIndex)];
+        options.BoardTokenLimit = TokenLimitChoices[Math.Max(0, TokenLimitBox.SelectedIndex)];
         options.SessionMaxPerHour = SessionPerHourChoices[Math.Max(0, SessionPerHourBox.SelectedIndex)];
         options.Repos = _repos.ToList();
         // 검증 명령은 작업판 창에서 정한다. 여기서는 그대로 이어 간다.

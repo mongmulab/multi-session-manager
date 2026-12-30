@@ -160,13 +160,17 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <TextBlock Text="{l:T dset.boardVerifyRetries}" VerticalAlignment="Center" TextWrapping="Wrap" />
                     <ComboBox x:Name="VerifyRetriesBox" Grid.Column="1" Margin="0,2" AutomationProperties.Name="{l:T dset.boardVerifyRetries}" />
                     <TextBlock Grid.Row="1" Text="{l:T dset.boardVerifyTimeout}" VerticalAlignment="Center" TextWrapping="Wrap" />
                     <ComboBox x:Name="VerifyTimeoutBox" Grid.Row="1" Grid.Column="1" Margin="0,2" AutomationProperties.Name="{l:T dset.boardVerifyTimeout}" />
+                    <TextBlock Grid.Row="2" Text="{l:T dset.boardTokenLimit}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    <ComboBox x:Name="TokenLimitBox" Grid.Row="2" Grid.Column="1" Margin="0,2" AutomationProperties.Name="{l:T dset.boardTokenLimit}" />
                 </Grid>
                 <TextBlock Text="{l:T dset.boardVerifyHint}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,0" />
+                <TextBlock Text="{l:T dset.boardTokenLimitHint}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,0" />
             </StackPanel>
 
             <TextBlock Text="{l:T dset.reposHeading}" FontWeight="SemiBold" Margin="0,14,0,2" />

@@ -5,11 +5,14 @@ using MultiSessionManager.Localization;
 
 namespace MultiSessionManager.Messaging;
 
-public enum SlackCommandKind { Help, List, Show, Send, Approve, Deny, Pick, Stop, Board, Unknown }
+public enum SlackCommandKind { Help, List, Show, Send, Approve, Deny, Pick, Stop, Board, BoardDone, BoardRetry, Unknown }
 
 /// <summary>Argument 는 세션(번호 · 이름), Text 는 보내기의 글 · 선택의 번호.</summary>
 public sealed record SlackCommand(SlackCommandKind Kind, string Argument, string Text = "")
 {
+    /// <summary>작업판 일을 바꾸는 명령(끝남으로 · 다시 맡기기). 입력 명령과 같은 설정 · 횟수 제한을 거친다.</summary>
+    public bool IsBoardAction => Kind is SlackCommandKind.BoardDone or SlackCommandKind.BoardRetry;
+
     /// <summary>입력 명령(세션에 글 · 키를 넣는 것)인지.</summary>
     public bool IsInput => Kind is SlackCommandKind.Send or SlackCommandKind.Approve or SlackCommandKind.Deny
         or SlackCommandKind.Pick or SlackCommandKind.Stop;
@@ -30,7 +33,16 @@ public sealed record SlackCommand(SlackCommandKind Kind, string Argument, string
             case "목록" or "list" or "ls" or "상태" or "status":
                 return new(SlackCommandKind.List, "");
             case "작업판" or "board" or "tasks":
-                return new(SlackCommandKind.Board, "");
+            {
+                // "작업판" · "작업판 끝남 t-1a2b" · "작업판 다시 t-1a2b"
+                var (sub, id) = Split(rest);
+                return sub.ToLowerInvariant() switch
+                {
+                    "끝남" or "끝남으로" or "확인" or "done" => new(SlackCommandKind.BoardDone, id.Trim()),
+                    "다시" or "다시맡기기" or "retry" => new(SlackCommandKind.BoardRetry, id.Trim()),
+                    _ => new(SlackCommandKind.Board, ""),
+                };
+            }
             case "보기" or "show" or "view" or "화면":
                 return new(SlackCommandKind.Show, rest);
             case "보내기" or "입력" or "send":

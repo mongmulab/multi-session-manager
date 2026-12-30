@@ -95,11 +95,29 @@ public partial class MainWindow
     private System.Windows.Threading.DispatcherTimer? _boardQueueTimer;
 
     /// <summary>작업판 토큰 세기: 맡은 세션의 CLI 대화 기록에서 그 구간을 센다(디스크를 보므로 UI 스레드 밖에서).</summary>
-    private void WireBoardTokens(TaskBoard board) =>
+    private void WireBoardTokens(TaskBoard board)
+    {
         board.MeasureTokens = (task, from, to) =>
             task.AssigneeId is { } id && Find(id) is { } session
                 ? Task.Run(() => _router.Tokens(session.Record, from, to))
                 : Task.FromResult<Usage.TaskTokens?>(null);
+        board.TokenLimit = () => App.Settings.Delegate.BoardTokenLimit;
+        board.StopTurn = id =>
+        {
+            if (Find(id) is not { IsRunning: true } session) return;
+            session.Write("\u001b");
+            SetStatus(Loc.F("board.tokenLimitStopped", session.Title));
+        };
+        // 진행 중인 일의 토큰을 1분마다 센다(지금까지 쓴 양을 판에 보이고, 상한을 넘으면 멈춘다).
+        _boardTokenTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
+        _boardTokenTimer.Tick += async (_, _) =>
+        {
+            if (board.Tasks.Any(t => t.Status == Delegation.BoardStatus.Doing)) await board.CheckTokensAsync();
+        };
+        _boardTokenTimer.Start();
+    }
+
+    private System.Windows.Threading.DispatcherTimer? _boardTokenTimer;
 
     /// <summary>
     /// 작업판 알림. Slack 은 설정(작업판 알림 · 보고 있을 때도)대로 모든 종류를, Windows 알림은 자리를 비웠을 때 막힘과 모두 끝남만 보낸다
@@ -108,12 +126,35 @@ public partial class MainWindow
     private void OnBoardEvent(BoardEvent e)
     {
         AppLog.Info($"작업판 알림 {e.Kind} {e.Task.Id}");
+        // 열린 일이 다 끝나면 보고서를 남긴다(클립보드는 건드리지 않는다).
+        if (e.Kind == BoardEventKind.AllDone && SaveBoardReport(clipboard: false) is { } report) SetStatus(Loc.F("board.reportAuto", report));
         var slack = App.Settings.Slack;
         if (_slack is { State: Messaging.SlackState.Connected } && slack.NotifyBoard && (slack.WhenLooking || !IsLooking))
-            _ = SendSlackAsync(Messaging.SlackBoard.Post(e), null);
+            _ = SendSlackAsync(Messaging.SlackBoard.Post(e, slack.Buttons && slack.AllowInput), null);
         if (_tray is not null && App.Settings.Notify && !IsLooking && e.Kind is BoardEventKind.Blocked or BoardEventKind.AllDone)
             _tray.Notify(Loc.T("board.title"), Messaging.SlackBoard.Line(e), e);
     }
+
+    /// <summary>작업판 결과 보고서를 쓴다. 손으로 누르면 클립보드에도 넣는다. 쓴 파일 경로.</summary>
+    private string? SaveBoardReport(bool clipboard)
+    {
+        if (_taskBoard is not { Tasks.Count: > 0 } board) return null;
+        var now = DateTimeOffset.Now;
+        var text = BoardReport.Build(board.Tasks, now);
+        var path = BoardReport.Save(BoardReport.Folder(board.FilePath ?? TaskBoard.DefaultFile()), text, now);
+        AppLog.Info($"작업판 보고서 {(path ?? "쓰지 못함")} {text.Length}자");
+        if (!clipboard) return path;
+        var copied = true;
+        try { Clipboard.SetText(text); }
+        catch (System.Runtime.InteropServices.ExternalException) { copied = false; }
+        var info = path is null ? Loc.T(copied ? "board.reportCopiedOnly" : "board.reportFailed")
+            : Loc.F(copied ? "board.reportSaved" : "board.reportSavedNoClip", path);
+        SetStatus(info);
+        _boardWindow?.ShowInfo(info, path is null && !copied);
+        return path;
+    }
+
+    private void BoardReportNow() => SaveBoardReport(clipboard: true);
 
     private static string FreeWorktreeName(string root, string name)
     {

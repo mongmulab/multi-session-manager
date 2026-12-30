@@ -45,7 +45,32 @@ public static class SlackBoard
         return string.Join("\n", parts);
     }
 
-    public static SlackPost Post(BoardEvent e)
+    /// <summary>막힘 · 확인 전인 일에 붙는 버튼: 다시 맡기기 · 끝남으로. 버튼 값은 Slack 명령 글이다.</summary>
+    public static JsonObject? Actions(BoardTask t)
+    {
+        if (t.Status != BoardStatus.Blocked && !t.Unconfirmed) return null;
+        var buttons = new List<JsonObject>();
+        if (t.AssigneeId is not null) buttons.Add(SlackBlocks.Button("msm_board_retry", Loc.T("slack.btn.boardRetry"), "작업판 다시 " + t.Id, "primary"));
+        buttons.Add(SlackBlocks.Button("msm_board_done", Loc.T("slack.btn.boardDone"), "작업판 끝남 " + t.Id));
+        return SlackBlocks.Actions([.. buttons]);
+    }
+
+    /// <summary>Slack `작업판` 의 답: 판 전체 글, 그리고 손이 필요한 일(막힘 · 확인 전)마다 한 줄과 버튼(최대 5개).</summary>
+    public static SlackPost View(TaskBoard board, bool buttons)
+    {
+        var text = board.Describe();
+        var blocks = new JsonArray(SlackBlocks.Header(Loc.T("board.title")),
+            SlackBlocks.Section("```\n" + SlackReplies.Escape(text.Length > 2800 ? text[..2800] + "…" : text) + "\n```"));
+        if (buttons)
+            foreach (var t in board.Tasks.Where(t => t.Status == BoardStatus.Blocked || t.Unconfirmed).Take(5))
+            {
+                blocks.Add(SlackBlocks.Section($"{(t.Unconfirmed ? ":grey_question:" : Icon(BoardEventKind.Blocked))} *{SlackReplies.Escape(t.Id)}* {SlackReplies.Escape(t.Title)}"));
+                if (Actions(t) is { } a) blocks.Add(a);
+            }
+        return new SlackPost(text, blocks);
+    }
+
+    public static SlackPost Post(BoardEvent e, bool buttons = false)
     {
         var line = Line(e);
         var t = e.Task;
@@ -56,6 +81,7 @@ public static class SlackBoard
         if (e.Kind != BoardEventKind.AllDone && t.Branch is { } branch) meta.Add($"`{SlackReplies.Escape(branch)}`");
         meta.Add(Loc.T("board.event.tail"));
         blocks.Add(SlackBlocks.Context(string.Join(" · ", meta)));
+        if (buttons && e.Kind is BoardEventKind.Blocked or BoardEventKind.Done && Actions(t) is { } actions) blocks.Add(actions);
         return new SlackPost(line, blocks);
     }
 }
