@@ -84,7 +84,7 @@ public sealed class SessionRelay
         _deliver = deliver;
     }
 
-    private DelegateOptions Options => _settings().Delegate;
+    public DelegateOptions Options => _settings().Delegate;
 
     public static bool Handles(string tool) => Tools.Contains(tool);
 

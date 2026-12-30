@@ -120,7 +120,8 @@ public sealed class DelegateMcpServer
                 + "and the task becomes done with that session's answer), board_update changes a task's status, and board_list shows every task; "
                 + "with wait_seconds it waits until the assigned tasks finish. All sessions see the same board. "
                 + "board_assign with new_session gives a file-editing task its own git worktree and a new session, so parallel edits stay apart. "
-                + "A task can carry a verify command (board_add verify, or the repository's default): it must pass before the task is done.");
+                + "A task can carry a verify command (board_add verify, or the repository's default): it must pass before the task is done. "
+                + "Tasks can wait for earlier tasks (board_add after); assigning them early queues them and the app assigns them when ready.");
         return new JsonObject
         {
             ["protocolVersion"] = asked is not null && KnownProtocols.Contains(asked) ? asked : KnownProtocols[0],
@@ -206,7 +207,9 @@ public sealed class DelegateMcpServer
                 ("detail", Str("What exactly to do and how to tell it is done, up to " + TaskBoard.MaxDetailChars + " characters (optional).")),
                 ("verify", Str("A command (cmd.exe) that must exit 0 in the task's folder before the task counts as done, such as dotnet test (optional). "
                     + "The app runs it after the answer, after the repository's own check if the user set one (it adds to that check, never replaces it); "
-                    + "on failure it hands the task back to the same session with the output."))),
+                    + "on failure it hands the task back to the same session with the output.")),
+                ("after", Str("Ids of tasks that must be done first, separated by commas (optional), such as t-1a2b, t-3c4d. "
+                    + "Assigning this task before then queues it, and the app hands it over when they are done."))),
         },
         new JsonObject
         {
@@ -224,17 +227,24 @@ public sealed class DelegateMcpServer
                 + "For a task that edits files, give new_session instead of session: the app makes a separate git worktree and branch (msm/board-...) "
                 + "of your repository for this task alone and opens a new session there with that CLI, so parallel tasks never overwrite each other's files. "
                 + "The worker commits on that branch; board_list shows the branch, and merging is left to the user. "
-                + "new_session works only if the user turned it on in settings, and at most " + DelegateOptions.BoardMaxWorktrees + " such tasks run at once.",
+                + "new_session works only if the user turned it on in settings, and at most " + DelegateOptions.BoardMaxWorktrees + " such tasks run at once. "
+                + "If the task has unfinished earlier tasks (board_add after), or you pass wait and the session is busy, the assignment is queued instead: "
+                + "the app hands the task over by itself once the earlier tasks are done and the session is free, so you can queue a whole plan at once "
+                + "(several tasks for one session run one after another). With new_session, a task whose only earlier worktree task left a branch starts from that branch. "
+                + "board_update on a queued task drops the queue.",
             ["inputSchema"] = Schema(
                 ("task_id", Str("The task id from board_add or board_list.")),
                 ("session", Str("The session id from list_sessions, or its exact title.")),
-                ("new_session", Str("claude, codex or agy: open a new session of this CLI in a new worktree for this task (instead of session)."))),
+                ("new_session", Str("claude, codex or agy: open a new session of this CLI in a new worktree for this task (instead of session).")),
+                ("wait", new JsonObject { ["type"] = "boolean", ["description"] = "If the session is busy, queue the task for it instead of failing (optional)." })),
         },
         new JsonObject
         {
             ["name"] = TaskBoard.UpdateTool,
             ["description"] = "Change a task's status: todo, doing, done or blocked, with an optional note (kept as its result). "
-                + "Use it for tasks you do yourself, or to put a blocked task back to todo so it can be assigned again.",
+                + "Use it for tasks you do yourself, or to put a blocked task back to todo so it can be assigned again. "
+                + "A task whose session ended its turn without answering is done but unconfirmed and does not release later tasks; "
+                + "check its work and set it to done to confirm it.",
             ["inputSchema"] = Schema(
                 ("task_id", Str("The task id.")),
                 ("status", Str("todo, doing, done or blocked.")),

@@ -10,6 +10,7 @@
     [switch]$SkipBoard,
     [switch]$SkipWorktrees,
     [switch]$SkipVerify,
+    [switch]$SkipOrder,
     [switch]$ReuseConfig  # 앞에서 만든 시험 설정을 그대로 쓴다(복사에 10분쯤 걸린다)
 )
 # 5단계 E2E: 세션 오케스트레이션(0.14) 세 가지를 실제 앱 화면으로 끝까지 돌린다.
@@ -18,6 +19,7 @@
 #  C. 비교 실행: race 저장소에서 Claude · Codex 로 비교 실행 → 둘 다 끝남 → 교차 리뷰(저장소 허락) → Claude 고르기
 #  E. 작업판 작업 트리: planner(git 저장소)가 일 둘을 new_session 으로 맡김 → 일마다 작업 트리 · 새 Claude 세션 → 각자 커밋 → 끝남 → 창에서 합치는 명령 · 작업 트리 지우기
 #  F. 작업판 검증: 작업판 창에서 planner 저장소의 검증 명령 저장 → 일 하나를 작업 트리 · 새 세션에 → 앱 검증이 처음엔 일부러 실패 → 같은 세션에 출력과 함께 다시 맡김 → 두 번째 검증 통과 → 끝남
+#  G. 작업판 순서 · 예약: planner 가 앞선 일(after)이 있는 일 둘을 한꺼번에 new_session 으로 맡김 → 둘째는 예약(확인은 그때 한 번) → 첫째가 끝나면 앱이 묻지 않고 둘째를 첫째 브랜치에서 시작
 #  D. 작업판 · 나눠 맡기기: 작업판 창에서 planner 에 목표 → board_add · board_assign → worker 답 → 작업판에 끝남 · 결과 → planner 가 모아 보고
 # Claude 는 시험용 설정(acceptEdits, Haiku). Codex 는 사용자 설정 그대로라, 끝나면 시험이 만든 Codex 대화 · 신뢰 항목을 지운다.
 $ErrorActionPreference = "Stop"
@@ -568,6 +570,69 @@ try {
             $listText = AllText $bw
             Check "검증: 창에 검증 줄이 보임" ($listText -match '검증:') ""
             Save-MsmShot $app (Join-Path $OutDir "p5_f_verify.png")
+            try { $bw.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() } catch { }
+        }
+    }
+    # ── G. 작업판 순서 · 맡기기 예약 ──
+    if (-not $SkipOrder) {
+        $tasksNow = { if (Test-Path $boardFile) { @(Get-Content $boardFile -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ }) } else { @() } }
+        $oldIds = @(& $tasksNow | ForEach-Object { $_.Id })
+        WaitUntil { (Status "planner") -match '입력 대기' -and -not @(Windows | Where-Object { (Buttons $_ "취소").Count }).Count } 180 {
+            if ((Status "planner") -match '확인 필요') { Send "s0" @("wait:500", "key:Enter"); Start-Sleep -Seconds 2 }
+            foreach ($w in Windows) { $b = Buttons $w "취소"; if ($b.Count) { Press $b[0]; Start-Sleep -Seconds 1; break } }
+        } | Out-Null
+        AppMenu "작업판…"
+        $bw = WindowWith "GoalBox" 10
+        if ($bw -and (WaitUntil { (ById $bw "VerifyBox").Current.IsEnabled } 20)) {
+            # F 의 검증 명령을 비운다(이 단계는 순서만 본다).
+            (ById $bw "VerifyBox").GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue("")
+            Press (ById $bw "VerifySaveButton"); Start-Sleep -Seconds 1
+        }
+        if ($bw) {
+            (ById $bw "GoalBox").GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue(
+                "In this repository, as two tasks that each get their own worktree and a new claude session: task 1 creates delta.txt containing the single line delta. Task 2 must run after task 1 (pass task 1's id in after): it appends a second line epsilon to delta.txt. Add both tasks and assign both right away, then wait.")
+            Press (Buttons $bw "나눠 맡기기" | Select-Object -Last 1)
+            $script:spawnDialogs = 0; $script:answered = @{}
+            $newTasks = { @(& $tasksNow | Where-Object { $_.Id -notin $oldIds }) }
+            $script:sawQueued = $false
+            $ok = WaitUntil {
+                $t = & $newTasks
+                if (@($t | Where-Object { $_.Queue -and $_.Status -eq 0 }).Count) { $script:sawQueued = $true }
+                $t.Count -ge 2 -and @($t | Where-Object { $_.Branch -and $_.Status -eq 2 }).Count -ge 2
+            } 900 {
+                if ((Status "planner") -match '확인 필요') { Send "s0" @("wait:500", "key:Enter"); Start-Sleep -Seconds 2 }
+                foreach ($w in Windows) {
+                    $b = Buttons $w "만들고 맡기기"
+                    if ($b.Count) { Press $b[0]; $script:spawnDialogs++; Start-Sleep -Seconds 2; break }
+                    $b = Buttons $w "넣기"
+                    if ($b.Count) { Press $b[0]; Start-Sleep -Seconds 1; break }
+                }
+                foreach ($t in (& $newTasks | Where-Object { $_.AssigneeId -and $_.Branch -and $_.Status -eq 1 })) {
+                    $tail = Text $t.AssigneeId
+                    $tail = $tail.Substring([math]::Max(0, $tail.Length - 1200))
+                    $asking = ((Status $t.AssigneeTitle) -match '확인 필요') -or ($tail -match 'trust\s*the\s*files|Do\s*you\s*trust|Yes,\s*I\s*trust|Yes,\s*proceed')
+                    if ($asking) {
+                        $sig = "$($t.AssigneeId)/" + $tail.GetHashCode()
+                        if (-not $script:answered.ContainsKey($sig)) { $script:answered[$sig] = 1; Send $t.AssigneeId @("key:Enter", "wait:300"); Start-Sleep -Seconds 2 }
+                    }
+                }
+            }
+            $tasks = & $newTasks
+            $summary = ($tasks | ForEach-Object { "$($_.Id) $($_.Status) after=[$($_.After -join ',')] $($_.Branch)" }) -join " // "
+            $second = $tasks | Where-Object { @($_.After).Count -ge 1 } | Select-Object -First 1
+            $first = if ($second) { $tasks | Where-Object { $_.Id -eq @($second.After)[0] } | Select-Object -First 1 } else { $null }
+            Check "순서: planner 가 둘째 일에 앞선 일(after)을 적음" ($second -and $first) $summary
+            Check "순서: 둘째 일이 예약됨(앞선 일이 끝나기 전)" $script:sawQueued $summary
+            Check "순서: 두 일 모두 끝남" $ok $summary
+            Check "순서: 확인 창은 맡길 때와 예약할 때 한 번씩(자동으로 넘길 때는 묻지 않음)" ($script:spawnDialogs -eq 2) "$($script:spawnDialogs)번"
+            $log = Join-Path $env:LOCALAPPDATA ("MultiSessionManager\logs\app-{0:yyyyMMdd}.log" -f (Get-Date))
+            $auto = if ($second -and (Test-Path $log)) { Select-String -Path $log -SimpleMatch "작업판 자동 맡김 $($second.Id)" | Select-Object -Last 1 } else { $null }
+            Check "순서: 앞선 일이 끝나자 앱이 둘째를 맡김" ([bool]$auto) "$auto"
+            $lines = if ($second -and $second.Folder) { @(Get-Content (Join-Path $second.Folder "delta.txt") -ErrorAction SilentlyContinue) } else { @() }
+            Check "순서: 둘째 작업 트리가 첫째 브랜치에서 시작(delta · epsilon)" ($lines -contains "delta" -and $lines -contains "epsilon") ($lines -join "|")
+            $contains = if ($first -and $second) { git -C $plan merge-base --is-ancestor $first.Branch $second.Branch; $LASTEXITCODE -eq 0 } else { $false }
+            Check "순서: 둘째 브랜치에 첫째 커밋이 들어 있음" $contains "$($first.Branch) → $($second.Branch)"
+            Save-MsmShot $app (Join-Path $OutDir "p5_g_order.png")
             try { $bw.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() } catch { }
         }
     }

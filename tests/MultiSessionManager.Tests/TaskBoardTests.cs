@@ -463,4 +463,391 @@ public sealed class TaskBoardTests
             Directory.Delete(dir, true);
         }
     }
+
+    // ── 일 사이 순서와 맡기기 예약 ──
+
+    private static Task<(string Text, bool IsError)> Assign(Rig rig, string id, string session, bool wait = false) =>
+        rig.Call(rig.Planner, TaskBoard.AssignTool, new JsonObject { ["task_id"] = id, ["session"] = session, ["wait"] = wait });
+
+    private static async Task<string> AddAfter(Rig rig, string title, string after)
+    {
+        var (text, error) = await rig.Call(rig.Planner, TaskBoard.AddTool, new JsonObject { ["title"] = title, ["after"] = after });
+        Assert.False(error, text);
+        return System.Text.RegularExpressions.Regex.Match(text, @"t-[0-9a-f]{4}").Value;
+    }
+
+    [Fact]
+    public async Task Task_waits_for_earlier_tasks_and_the_app_hands_it_over()
+    {
+        var rig = new Rig();
+        var helper = rig.Add("helper", "agy");
+        var a = await rig.AddTask("schema");
+        var b = await AddAfter(rig, "api on the schema", a);
+        Assert.Equal([a], rig.Board.Get(b)!.After);
+
+        Assert.False((await Assign(rig, a, "worker")).IsError);
+        var (queued, error) = await Assign(rig, b, "helper");
+        Assert.False(error, queued);
+        Assert.Contains(a, queued);
+        Assert.DoesNotContain(rig.Delivered, d => d.To == helper.Id); // 아직 넣지 않았다
+        Assert.Equal(BoardStatus.Todo, rig.Board.Get(b)!.Status);
+        Assert.Contains("helper", rig.Board.Describe());
+
+        await rig.Board.PumpAsync();
+        Assert.DoesNotContain(rig.Delivered, d => d.To == helper.Id); // 앞선 일이 진행 중
+
+        await Answer(rig, "schema done");
+        await Until(() => rig.Delivered.Any(d => d.To == helper.Id), "끝나자마자 맡김");
+        Assert.Contains("api on the schema", rig.Delivered.Last(d => d.To == helper.Id).Text);
+        var task = rig.Board.Get(b)!;
+        Assert.Equal(BoardStatus.Doing, task.Status);
+        Assert.Equal("helper", task.AssigneeTitle);
+        Assert.Null(task.Queue);
+    }
+
+    [Fact]
+    public async Task Several_tasks_for_one_busy_session_run_one_after_another()
+    {
+        var rig = new Rig();
+        var a = await rig.AddTask("first");
+        var b = await rig.AddTask("second");
+        Assert.False((await Assign(rig, a, "worker")).IsError);
+        // wait 없이는 예전처럼 거절, wait 면 예약
+        Assert.True((await Assign(rig, b, "worker")).IsError);
+        var (text, error) = await Assign(rig, b, "worker", wait: true);
+        Assert.False(error, text);
+        Assert.Single(rig.Delivered);
+
+        await Answer(rig, "first done");
+        await rig.Board.PumpAsync();
+        Assert.Equal(2, rig.Delivered.Count);
+        Assert.Contains("second", rig.Delivered[1].Text);
+        Assert.Equal(BoardStatus.Done, rig.Board.Get(a)!.Status);
+        Assert.Equal(BoardStatus.Doing, rig.Board.Get(b)!.Status);
+    }
+
+    [Fact]
+    public async Task Unknown_earlier_task_is_refused()
+    {
+        var rig = new Rig();
+        var (text, error) = await rig.Call(rig.Planner, TaskBoard.AddTool, new JsonObject { ["title"] = "x", ["after"] = "t-zzzz" });
+        Assert.True(error, text);
+        Assert.Empty(rig.Board.Tasks);
+        var a = await rig.AddTask("a");
+        var b = await AddAfter(rig, "b", $"{a}, {a.ToUpperInvariant()}");
+        Assert.Equal([a], rig.Board.Get(b)!.After);
+    }
+
+    [Fact]
+    public async Task Removing_an_unfinished_earlier_task_drops_the_queue_but_a_finished_one_does_not()
+    {
+        var rig = new Rig();
+        var helper = rig.Add("helper", "agy");
+        var a = await rig.AddTask("a");
+        var b = await AddAfter(rig, "b", a);
+        await Assign(rig, b, "helper");
+        rig.Board.Remove(a);
+        var task = rig.Board.Get(b)!;
+        Assert.Null(task.Queue);
+        Assert.Empty(task.After);
+        Assert.Contains(a, task.Result);
+
+        var c = await rig.AddTask("c");
+        var d = await AddAfter(rig, "d", c);
+        await Assign(rig, d, "helper");
+        Assert.False((await rig.Call(rig.Planner, TaskBoard.UpdateTool, new JsonObject { ["task_id"] = c, ["status"] = "done" })).IsError);
+        await Until(() => rig.Delivered.Any(x => x.To == helper.Id), "손으로 끝남이 되어도 맡김");
+        rig.Board.ClearFinished();
+        Assert.Equal(BoardStatus.Doing, rig.Board.Get(d)!.Status);
+    }
+
+    [Fact]
+    public async Task Blocked_earlier_task_holds_the_queue_and_update_drops_it()
+    {
+        var rig = new Rig();
+        var helper = rig.Add("helper", "agy");
+        var a = await rig.AddTask("a");
+        var b = await AddAfter(rig, "b", a);
+        await Assign(rig, b, "helper");
+        await rig.Call(rig.Planner, TaskBoard.UpdateTool, new JsonObject { ["task_id"] = a, ["status"] = "blocked" });
+        await rig.Board.PumpAsync();
+        Assert.Empty(rig.Delivered);
+        Assert.Contains(a, rig.Board.QueueText(rig.Board.Get(b)!));
+        await rig.Call(rig.Planner, TaskBoard.UpdateTool, new JsonObject { ["task_id"] = b, ["status"] = "todo" });
+        Assert.Null(rig.Board.Get(b)!.Queue);
+        Assert.False(rig.Board.HasQueued);
+    }
+
+    [Fact]
+    public async Task Queue_asks_once_when_queued_and_not_when_handed_over()
+    {
+        var rig = new Rig();
+        rig.Settings.Delegate.SessionToolConfirm = true;
+        rig.Add("helper", "agy");
+        var asked = new List<string>();
+        var a = await rig.AddTask("a");
+        var b = await AddAfter(rig, "b", a);
+        var (text, error) = await rig.Board.HandleAsync(rig.Planner, TaskBoard.AssignTool, new JsonObject { ["task_id"] = b, ["session"] = "helper" },
+            (_, to, message) => { asked.Add(to.Title); return Task.FromResult(false); });
+        Assert.True(error, text);
+        Assert.Null(rig.Board.Get(b)!.Queue);
+        (text, error) = await rig.Board.HandleAsync(rig.Planner, TaskBoard.AssignTool, new JsonObject { ["task_id"] = b, ["session"] = "helper" },
+            (_, to, message) => { asked.Add(to.Title); return Task.FromResult(true); });
+        Assert.False(error, text);
+        await rig.Call(rig.Planner, TaskBoard.UpdateTool, new JsonObject { ["task_id"] = a, ["status"] = "done" });
+        await Until(() => rig.Board.Get(b)!.Status == BoardStatus.Doing, "확인 없이 맡김");
+        Assert.Equal(2, asked.Count);
+    }
+
+    [Fact]
+    public async Task Queued_new_session_starts_from_the_earlier_branch()
+    {
+        var rig = new Rig();
+        var prompts = new List<string>();
+        var starts = new List<string?>();
+        FakeSpawn(rig, prompts);
+        var inner = rig.Board.Spawn!;
+        rig.Board.Spawn = (from, task, agent, message, promptFor) => { starts.Add(task.StartBranch); return inner(from, task, agent, message, promptFor); };
+        var a = await rig.AddTask("model");
+        var b = await AddAfter(rig, "view on the model", a);
+        Assert.False((await rig.Call(rig.Planner, TaskBoard.AssignTool, new JsonObject { ["task_id"] = a, ["new_session"] = "codex" })).IsError);
+        var (text, error) = await rig.Call(rig.Planner, TaskBoard.AssignTool, new JsonObject { ["task_id"] = b, ["new_session"] = "claude" });
+        Assert.False(error, text);
+        Assert.Single(prompts);
+
+        var worker = rig.Sessions.Last();
+        var requestId = System.Text.RegularExpressions.Regex.Match(prompts[0], @"r-[0-9a-f]{8}").Value;
+        await rig.Relay.HandleAsync(worker, SessionRelay.AnswerTool, new JsonObject { ["request_id"] = requestId, ["answer"] = "committed" }, (_, _, _) => Task.FromResult(true));
+        await Until(() => prompts.Count == 2, "새 세션으로 이어 맡김");
+        Assert.Equal([null, "msm/board-" + a[2..]], starts);
+        Assert.Contains("msm/board-" + a[2..], prompts[1]);
+        Assert.Equal(BoardStatus.Doing, rig.Board.Get(b)!.Status);
+        Assert.NotNull(rig.Board.Get(b)!.Branch);
+    }
+
+    [Fact]
+    public async Task Order_and_queue_survive_a_restart()
+    {
+        var file = Path.Combine(Path.GetTempPath(), "msm-board-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var rig = new Rig(file);
+            rig.Add("helper", "agy");
+            var a = await rig.AddTask("a");
+            var b = await AddAfter(rig, "b", a);
+            await Assign(rig, b, "helper");
+            var t = new Rig(file).Board.Get(b)!;
+            Assert.Equal([a], t.After);
+            Assert.NotNull(t.Queue);
+            Assert.Equal(BoardStatus.Todo, t.Status);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    // ── 작업판 알림 ──
+
+    [Fact]
+    public async Task Events_tell_done_retry_blocked_queued_and_all_done_once()
+    {
+        var runs = new List<(string, string)>();
+        var rig = VerifyRig(new Queue<VerifyResult>([new VerifyResult(false, 1, false, "boom"), new VerifyResult(false, 1, false, "line\nstill broken")]), runs, retries: 1);
+        var helper = rig.Add("helper", "agy");
+        var events = new List<BoardEvent>();
+        rig.Board.Event += events.Add;
+        var a = await rig.AddTask("a");
+        var b = await AddAfter(rig, "b", a);
+        await Assign(rig, a, "worker");
+        await Assign(rig, b, "helper");
+
+        await Answer(rig, "did a");
+        await Until(() => events.Any(e => e.Kind == BoardEventKind.Retry), "다시 맡김 알림");
+        await Answer(rig, "fixed a");
+        await Until(() => events.Any(e => e.Kind == BoardEventKind.Blocked), "막힘 알림");
+        Assert.Equal(BoardStatus.Blocked, rig.Board.Get(a)!.Status);
+        Assert.Contains("still broken", Messaging.SlackBoard.Body(events.Last(e => e.Kind == BoardEventKind.Blocked)));
+        Assert.DoesNotContain(events, e => e.Kind == BoardEventKind.AllDone); // b 가 예약된 채 남았다
+
+        // 사람이 a 를 손으로 끝냄 → 예약대로 b 를 맡김 → b 가 답하면 모두 끝남 한 번
+        rig.Board.RepoVerify = _ => Task.FromResult<string?>(null);
+        await rig.Call(rig.Planner, TaskBoard.UpdateTool, new JsonObject { ["task_id"] = a, ["status"] = "done" });
+        await Until(() => events.Any(e => e.Kind == BoardEventKind.AutoAssigned), "예약대로 맡김 알림");
+        var request = System.Text.RegularExpressions.Regex.Match(rig.Delivered.Last(d => d.To == helper.Id).Text, @"r-[0-9a-f]{8}").Value;
+        await rig.Relay.HandleAsync(helper, SessionRelay.AnswerTool, new JsonObject { ["request_id"] = request, ["answer"] = "did b" }, (_, _, _) => Task.FromResult(true));
+        var all = Assert.Single(events, e => e.Kind == BoardEventKind.AllDone);
+        Assert.Equal(2, all.Done);
+        Assert.Equal(0, all.Blocked);
+        Assert.Equal([BoardEventKind.Retry, BoardEventKind.Blocked, BoardEventKind.AutoAssigned, BoardEventKind.Done, BoardEventKind.AllDone], events.Select(e => e.Kind));
+
+        var post = Messaging.SlackBoard.Post(events[3]);
+        Assert.Contains(b, post.Text);
+        Assert.Contains("did b", post.Blocks!.ToJsonString());
+        Assert.Contains("helper", post.Blocks!.ToJsonString());
+        Assert.DoesNotContain("<", Messaging.SlackBoard.Post(new BoardEvent(BoardEventKind.Done, new BoardTask { Id = "t-1", Title = "x", Result = "a<b>" })).Blocks!.ToJsonString().Replace("\\u003C", "<").Replace("&lt;", ""));
+    }
+
+    [Fact]
+    public async Task Late_answer_to_a_finished_task_is_not_told_again()
+    {
+        var rig = new Rig();
+        var events = new List<BoardEvent>();
+        rig.Board.Event += events.Add;
+        var id = await rig.AddTask("x");
+        await Assign(rig, id, "worker");
+        var request = rig.RequestIn(rig.Worker);
+        rig.Busy.Remove(rig.Worker.Id);
+        await rig.Relay.OnTurnEndedAsync(rig.Worker, TimeSpan.Zero);
+        Assert.Equal([BoardEventKind.Done, BoardEventKind.AllDone], events.Select(e => e.Kind));
+        await rig.Relay.HandleAsync(rig.Worker, SessionRelay.AnswerTool, new JsonObject { ["request_id"] = request, ["answer"] = "late" }, (_, _, _) => Task.FromResult(true));
+        Assert.Equal(2, events.Count);
+        Assert.Equal("late", rig.Board.Get(id)!.Result);
+    }
+
+    // ── 일마다 시간과 토큰 ──
+
+    [Fact]
+    public async Task Finished_task_keeps_its_time_and_tokens_and_tells_after_counting()
+    {
+        var rig = new Rig();
+        var clock = new DateTimeOffset(2026, 12, 30, 9, 0, 0, TimeSpan.FromHours(9));
+        rig.Board.Now = () => clock;
+        var measured = new List<(DateTimeOffset From, DateTimeOffset To)>();
+        rig.Board.MeasureTokens = (task, from, to) =>
+        {
+            measured.Add((from, to));
+            return Task.FromResult<MultiSessionManager.Usage.TaskTokens?>(new(1200, 34000, 560));
+        };
+        var events = new List<BoardEvent>();
+        rig.Board.Event += events.Add;
+        var id = await rig.AddTask("x");
+        await Assign(rig, id, "worker");
+        Assert.Contains("0초", rig.Board.Describe());
+        clock = clock.AddMinutes(12).AddSeconds(3);
+        await Answer(rig, "done");
+        await Until(() => events.Count == 2, "센 뒤 알림");
+        var task = rig.Board.Get(id)!;
+        Assert.Equal(TimeSpan.FromSeconds(723), task.Elapsed(clock));
+        Assert.Equal(new MultiSessionManager.Usage.TaskTokens(1200, 34000, 560), task.Tokens);
+        Assert.Equal(task.StartedAt, measured.Single().From);
+        var line = rig.Board.Describe();
+        Assert.Contains("12분 3초", line);
+        Assert.Contains("1,200", line);
+        Assert.Contains("34,000", line);
+        Assert.Contains("560", MultiSessionManager.Messaging.SlackBoard.Body(events[0]));
+        var all = events[1];
+        Assert.Equal(BoardEventKind.AllDone, all.Kind);
+        Assert.Equal(TimeSpan.FromSeconds(723), all.Time);
+        Assert.Equal(35760, all.Tokens!.Total);
+        Assert.Contains("12분 3초", MultiSessionManager.Messaging.SlackBoard.Body(all));
+        Assert.Contains("34,000", MultiSessionManager.Messaging.SlackBoard.Body(all));
+
+        await rig.Call(rig.Planner, TaskBoard.UpdateTool, new JsonObject { ["task_id"] = id, ["status"] = "todo" });
+        Assert.Null(task.StartedAt);
+        Assert.Null(task.Tokens);
+    }
+
+    [Fact]
+    public void Claude_transcript_counts_each_reply_once_inside_the_window()
+    {
+        var file = Path.Combine(Path.GetTempPath(), "msm-tokens-" + Guid.NewGuid().ToString("N") + ".jsonl");
+        try
+        {
+            static string Line(string at, string id, int input, int create, int read, int output) =>
+                $$$$"""{"type":"assistant","timestamp":"{{{{at}}}}","message":{"id":"{{{{id}}}}","usage":{"input_tokens":{{{{input}}}},"cache_creation_input_tokens":{{{{create}}}},"cache_read_input_tokens":{{{{read}}}},"output_tokens":{{{{output}}}}}}}""";
+            File.WriteAllLines(file,
+            [
+                Line("2026-12-30T00:00:00Z", "m0", 9, 9, 9, 9),          // 구간 앞
+                Line("2026-12-30T00:01:00Z", "m1", 2, 100, 1000, 50),
+                Line("2026-12-30T00:01:01Z", "m1", 2, 100, 1000, 50),    // 같은 응답의 다음 조각
+                "not json",
+                Line("2026-12-30T00:02:00Z", "m2", 3, 0, 2000, 70),
+                Line("2026-12-30T00:09:00Z", "m3", 9, 9, 9, 9),          // 구간 뒤
+            ]);
+            var t = MultiSessionManager.Usage.TaskUsage.Claude(file, DateTimeOffset.Parse("2026-12-30T00:00:30Z"), DateTimeOffset.Parse("2026-12-30T00:05:00Z"))!;
+            Assert.Equal(new MultiSessionManager.Usage.TaskTokens(105, 3000, 120), t);
+            Assert.Null(MultiSessionManager.Usage.TaskUsage.Claude(file + ".none", DateTimeOffset.MinValue, DateTimeOffset.MaxValue));
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
+    public void Codex_rollout_counts_the_growth_of_the_running_total()
+    {
+        var file = Path.Combine(Path.GetTempPath(), "msm-tokens-" + Guid.NewGuid().ToString("N") + ".jsonl");
+        try
+        {
+            static string Line(string at, int input, int cached, int output) =>
+                "{\"timestamp\":\"" + at + "\",\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":" + input + ",\"cached_input_tokens\":" + cached + ",\"output_tokens\":" + output + "}}}}";
+            File.WriteAllLines(file,
+            [
+                Line("2026-12-30T00:00:00Z", 1000, 800, 10),
+                Line("2026-12-30T00:02:00Z", 5000, 3000, 300),
+                Line("2026-12-30T00:03:00Z", 9000, 6000, 500),
+                Line("2026-12-30T00:20:00Z", 99999, 9999, 9999),
+            ]);
+            var t = MultiSessionManager.Usage.TaskUsage.Codex(file, DateTimeOffset.Parse("2026-12-30T00:01:00Z"), DateTimeOffset.Parse("2026-12-30T00:10:00Z"))!;
+            // 끝 (9000-6000, 6000, 500) - 앞 (1000-800, 800, 10)
+            Assert.Equal(new MultiSessionManager.Usage.TaskTokens(2800, 5200, 490), t);
+            Assert.Equal(new MultiSessionManager.Usage.TaskTokens(0, 0, 0),
+                MultiSessionManager.Usage.TaskUsage.Codex(file, DateTimeOffset.Parse("2026-12-31T00:00:00Z"), DateTimeOffset.Parse("2026-12-31T01:00:00Z")));
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
+    public async Task Unanswered_task_asks_once_and_holds_later_tasks_until_confirmed()
+    {
+        var rig = new Rig();
+        var helper = rig.Add("helper", "agy");
+        var a = await rig.AddTask("a");
+        var b = await AddAfter(rig, "b", a);
+        await Assign(rig, a, "worker");
+        await Assign(rig, b, "helper");
+
+        // 답 없이 턴만 끝남 → 같은 세션에 답을 청함(아직 진행 중)
+        rig.Busy.Remove(rig.Worker.Id);
+        await rig.Relay.OnTurnEndedAsync(rig.Worker, TimeSpan.Zero);
+        await Until(() => rig.Delivered.Count(d => d.To == rig.Worker.Id) == 2, "답 청함");
+        Assert.Contains("answer_request", rig.Delivered.Last(d => d.To == rig.Worker.Id).Text);
+        Assert.Equal(BoardStatus.Doing, rig.Board.Get(a)!.Status);
+
+        // 또 답 없이 끝남 → 끝남(확인 전), 뒤의 일은 풀리지 않음
+        rig.Busy.Remove(rig.Worker.Id);
+        await rig.Relay.OnTurnEndedAsync(rig.Worker, TimeSpan.Zero);
+        var first = rig.Board.Get(a)!;
+        Assert.Equal(BoardStatus.Done, first.Status);
+        Assert.True(first.Unconfirmed);
+        await rig.Board.PumpAsync();
+        Assert.DoesNotContain(rig.Delivered, d => d.To == helper.Id);
+        Assert.Contains(a, rig.Board.QueueText(rig.Board.Get(b)!));
+        Assert.Equal(2, rig.Delivered.Count(d => d.To == rig.Worker.Id)); // 한 번만 청한다
+
+        // 사람이 끝남으로 확인 → 이어짐
+        rig.Board.Update(a, "done", "");
+        Assert.False(first.Unconfirmed);
+        await Until(() => rig.Delivered.Any(d => d.To == helper.Id), "확인 뒤 맡김");
+    }
+
+    [Fact]
+    public async Task Late_answer_confirms_an_unanswered_task()
+    {
+        var rig = new Rig();
+        var id = await rig.AddTask("x");
+        await Assign(rig, id, "worker");
+        var request = rig.RequestIn(rig.Worker);
+        rig.Busy.Remove(rig.Worker.Id);
+        await rig.Relay.OnTurnEndedAsync(rig.Worker, TimeSpan.Zero);
+        Assert.True(rig.Board.Get(id)!.Unconfirmed); // 뒤의 일이 없으면 청하지 않고 바로 끝남(확인 전)
+        Assert.Single(rig.Delivered);
+        await rig.Relay.HandleAsync(rig.Worker, SessionRelay.AnswerTool, new JsonObject { ["request_id"] = request, ["answer"] = "late" }, (_, _, _) => Task.FromResult(true));
+        Assert.False(rig.Board.Get(id)!.Unconfirmed);
+    }
 }

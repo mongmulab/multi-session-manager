@@ -70,6 +70,9 @@ public sealed class CodexAdapter : IAgentAdapter
     public bool HasConversation(SessionRecord session) =>
         !NeedsBinding(session) && CodexSessionLocator.Find(_sessionsDirectory, session.AgentSessionId) is not null;
 
+    public Usage.TaskTokens? Tokens(SessionRecord session, DateTimeOffset from, DateTimeOffset to) =>
+        !NeedsBinding(session) && CodexSessionLocator.Find(_sessionsDirectory, session.AgentSessionId) is { } path ? Usage.TaskUsage.Codex(path, from, to) : null;
+
     internal static IReadOnlyList<string> BuildArguments(SessionRecord session, bool resumes) =>
         resumes ? ["resume", session.AgentSessionId] : [];
 

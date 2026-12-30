@@ -126,6 +126,7 @@ public partial class BoardWindow : Window
         DiffButton.IsEnabled = open && t!.HasWorktree;
         MergeButton.IsEnabled = t is { HasWorktree: true };
         CleanButton.IsEnabled = t is { HasWorktree: true };
+        MarkDoneButton.IsEnabled = t is { Status: BoardStatus.Blocked } or { Unconfirmed: true };
     }
 
     private void OnGoTo(object sender, RoutedEventArgs e) { if (SelectedTask is { } t) GoTo?.Invoke(t); }
@@ -136,15 +137,21 @@ public partial class BoardWindow : Window
 
     private void OnClean(object sender, RoutedEventArgs e) { if (SelectedTask is { } t) Clean?.Invoke(t); }
 
+    /// <summary>사람이 결과를 보고 끝남으로 확인한다. 뒤에 예약된 일이 있으면 이어진다.</summary>
+    private void OnMarkDone(object sender, RoutedEventArgs e) { if (SelectedTask is { } t) _board.Update(t.Id, "done", ""); }
+
     private void Render()
     {
         var selected = (TaskList.SelectedItem as ListBoxItem)?.Tag as string;
         TaskList.Items.Clear();
         CountText.Text = _board.Tasks.Count == 0 ? Loc.T("board.emptyUi") : Loc.F("board.count", _board.Tasks.Count, _board.Open);
+        if (_board.Tasks.Count > 0 && _board.Totals() is var (time, tokens) && time > TimeSpan.Zero)
+            CountText.Text += " · " + Loc.F("board.event.totals", TaskBoard.DurationText(time)) + (tokens is null ? "" : " · " + Loc.T("board.tokens") + " " + TaskBoard.TokensText(tokens));
         foreach (var t in _board.Tasks)
         {
             var head = new TextBlock { TextWrapping = TextWrapping.Wrap };
             head.Inlines.Add(new System.Windows.Documents.Run(TaskBoard.StatusText(t.Status)) { Foreground = StatusBrush(t.Status), FontWeight = FontWeights.SemiBold });
+            if (t.Unconfirmed) head.Inlines.Add(new System.Windows.Documents.Run(" " + Loc.T("board.unconfirmed")) { Foreground = (Brush)FindResource("SubtleTextBrush") });
             head.Inlines.Add(new System.Windows.Documents.Run($"  {t.Title}"));
             var meta = $"{t.Id} · {Loc.F("board.by", t.CreatedBy)}" + (t.AssigneeTitle is null ? "" : " · " + Loc.F("board.assignee", t.AssigneeTitle))
                 + (t.Branch is null ? "" : " · " + (t.WorktreeRemoved ? Loc.F("board.worktreeGone", t.Branch) : t.Branch));
@@ -157,6 +164,13 @@ public partial class BoardWindow : Window
                 {
                     Text = OneLine(line, 200), FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0),
                     Foreground = (Brush)FindResource(t.Result is null ? "SubtleTextBrush" : "TextBrush"),
+                });
+            var order = new[] { t.After.Count > 0 && t.Status != BoardStatus.Done ? _board.AfterText(t) : null, _board.QueueText(t), _board.UsageText(t) }.OfType<string>().ToList();
+            if (order.Count > 0)
+                panel.Children.Add(new TextBlock
+                {
+                    Text = OneLine(string.Join(" · ", order), 200), FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0),
+                    Foreground = (Brush)FindResource("SubtleTextBrush"),
                 });
             var note = t.VerifyNote ?? (t.Status == BoardStatus.Done ? null : t.VerifyCommands.Count > 0 ? string.Join(" · ", t.VerifyCommands) : null);
             if (note is not null)

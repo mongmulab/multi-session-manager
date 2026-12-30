@@ -19,6 +19,9 @@ public sealed partial class SlackOptions
     /// <summary>턴을 마쳤을 때도 알린다. 확인 필요 · 오류는 늘 알린다.</summary>
     public bool NotifyDone { get; set; } = true;
 
+    /// <summary>작업판 일이 끝나거나 막히거나 다시 맡겨지거나 예약대로 맡겨지면 알린다. 열린 일이 다 끝나면 한 번 더.</summary>
+    public bool NotifyBoard { get; set; } = true;
+
     /// <summary>앱 창을 보고 있을 때도 보낸다. 기본은 자리를 비웠을 때만(Windows 알림과 같은 때).</summary>
     public bool WhenLooking { get; set; }
 

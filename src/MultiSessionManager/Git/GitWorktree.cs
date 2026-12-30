@@ -38,13 +38,14 @@ public static partial class GitWorktree
     public sealed record Created(string Path, string Branch);
 
     /// <summary>만든다. 이름이 틀렸거나 폴더가 이미 있으면 git 을 부르기 전에 거절하고, git 이 실패하면 그 첫 줄을 돌려준다.</summary>
-    public static (Created? Worktree, string? Error) Add(string root, string name)
+    /// <param name="start">새 브랜치를 시작할 곳(기본 HEAD). 작업판이 앞선 일의 브랜치에서 이어 갈 때 쓴다.</param>
+    public static (Created? Worktree, string? Error) Add(string root, string name, string start = "HEAD")
     {
         if (!IsValidName(name)) return (null, "invalid-name");
         var path = PathFor(root, name);
         if (Directory.Exists(path) || File.Exists(path)) return (null, "exists");
         var branch = BranchPrefix + name;
-        var r = GitCli.Run(root, TimeSpan.FromSeconds(120), "worktree", "add", "-b", branch, path, "HEAD");
+        var r = GitCli.Run(root, TimeSpan.FromSeconds(120), "worktree", "add", "-b", branch, path, start);
         return r.Ok ? (new Created(path, branch), null) : (null, r.FirstErrorLine);
     }
 

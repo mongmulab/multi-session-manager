@@ -32,9 +32,15 @@ From then on, send commands in your direct messages with the bot (Session Manage
 | A session is waiting for approval | 🙋 icon, session name, CLI and folder, the last screen, and the commands to answer |
 | A session hits an error | ❌ icon and the last screen |
 | A turn finishes (turn on in settings) | ✅ icon and the last screen |
+| A task board task is done (0.21, can be turned off) | ✅ task id and title, the start of the answer, the check result, the session and branch |
+| A task board task is blocked | ⛔ task id and title and why (the end of the output if a check failed) |
+| A failed check hands the task back to the same session | 🔁 which try and the end of the failed output |
+| The app hands over a queued task | ▶️ the task and the session |
+| Every open task on the board is finished | 🏁 how many are done and blocked (once) |
 
 - By default they are sent only while you are not looking at the app. **Send even while I'm looking at the app** changes that
 - Anything on the screen that looks like a secret (tokens, keys) is masked
+- Turn task board notifications off with **Notify when a task board task finishes or is blocked** in the Slack connection window. Even without Slack, blocked tasks and "all done" arrive as Windows notifications while you are away (click to open the task board)
 
 ## Commands
 
