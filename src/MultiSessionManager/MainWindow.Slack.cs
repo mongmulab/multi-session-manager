@@ -180,6 +180,12 @@ public partial class MainWindow
             guessed = SlackReplies.Echo(command);
         }
         AppLog.Info($"Slack 명령 {command.Kind}");
+        if (command.IsBoardAction)
+        {
+            reply = await SlackBoardActionAsync(command, message);
+            await SendSlackAsync(SlackReplies.WithGuess(reply, guessed), message.Channel);
+            return;
+        }
         if (command.IsInput)
         {
             reply = await SlackInputAsync(command, message, views);
@@ -204,15 +210,52 @@ public partial class MainWindow
                 reply = SlackReplies.NotFound(command.Argument);
                 break;
             case SlackCommandKind.Board:
-                var board = _taskBoard?.Describe() ?? Loc.T("board.empty");
-                reply = new SlackPost(board, new System.Text.Json.Nodes.JsonArray(
-                    SlackBlocks.Header(Loc.T("board.title")), SlackBlocks.Section("```\n" + SlackReplies.Escape(board.Length > 2800 ? board[..2800] + "…" : board) + "\n```")));
+                reply = _taskBoard is null ? Loc.T("board.empty")
+                    : SlackBoard.View(_taskBoard, App.Settings.Slack.Buttons && App.Settings.Slack.AllowInput);
                 break;
             default:
                 reply = SlackReplies.Unknown();
                 break;
         }
         await SendSlackAsync(SlackReplies.WithGuess(reply, guessed), message.Channel);
+    }
+
+    /// <summary>
+    /// 작업판 일 바꾸기(끝남으로 · 다시 맡기기). 세션 입력과 같이: 켜져 있을 때만, 방금 보낸 것만, 10분 횟수 안에서.
+    /// 다시 맡기기는 맡았던 세션에 글을 넣는다.
+    /// </summary>
+    private async Task<SlackPost> SlackBoardActionAsync(SlackCommand command, SlackMessage message)
+    {
+        if (!App.Settings.Slack.AllowInput) return Loc.T("slack.inputOff");
+        if (SlackAge(message.Ts) is not { } age || age > SlackOptions.InputMaxAge)
+        {
+            AppLog.Info("Slack 작업판 명령이 늦게 와 하지 않음");
+            return Loc.T("slack.tooOld");
+        }
+        if (_taskBoard is null) return Loc.T("board.empty");
+        if (command.Argument.Length == 0) return Loc.T("slack.boardWhich");
+        var now = DateTime.UtcNow;
+        while (_slackInputs.Count > 0 && now - _slackInputs.Peek() > TimeSpan.FromMinutes(10)) _slackInputs.Dequeue();
+        if (_slackInputs.Count >= SlackOptions.MaxInputsPer10Minutes) return Loc.F("slack.tooMany", SlackOptions.MaxInputsPer10Minutes);
+        _slackInputs.Enqueue(now);
+        string text;
+        bool error;
+        if (command.Kind == SlackCommandKind.BoardDone)
+        {
+            var task = _taskBoard.Get(command.Argument);
+            if (task is not null && task.Status == Delegation.BoardStatus.Done && !task.Unconfirmed)
+                return Loc.F("slack.boardAlreadyDone", SlackReplies.Escape(task.Id));
+            (text, error) = _taskBoard.Update(command.Argument, "done", "");
+            text = error ? SlackReplies.Escape(text) : Loc.F("slack.boardMarkedDone", SlackReplies.Escape(command.Argument));
+        }
+        else
+        {
+            (text, error) = await _taskBoard.RetryAsync(command.Argument, "slack");
+            text = SlackReplies.Escape(text);
+        }
+        AppLog.Info($"Slack 작업판 {command.Kind} {command.Argument}: {(error ? "안 됨" : "함")}");
+        if (!error) SetStatus(Loc.F("slack.boardStatus", text));
+        return text;
     }
 
     /// <summary>말로 한 지시: 바로 넣지 않고 어느 세션에 무엇을 보낼지 보여 주고 "네" 를 기다린다.</summary>

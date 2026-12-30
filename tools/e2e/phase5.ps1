@@ -12,6 +12,7 @@
     [switch]$SkipVerify,
     [switch]$SkipOrder,
     [switch]$SkipMerge,
+    [long]$TokenLimit = 0,  # 0 보다 크면 설정에 작업판 토큰 상한으로 넣고 I 를 돈다(다른 구간은 Skip 으로 끌 것)
     [switch]$ReuseConfig  # 앞에서 만든 시험 설정을 그대로 쓴다(복사에 10분쯤 걸린다)
 )
 # 5단계 E2E: 세션 오케스트레이션(0.14) 세 가지를 실제 앱 화면으로 끝까지 돌린다.
@@ -22,6 +23,7 @@
 #  F. 작업판 검증: 작업판 창에서 planner 저장소의 검증 명령 저장 → 일 하나를 작업 트리 · 새 세션에 → 앱 검증이 처음엔 일부러 실패 → 같은 세션에 출력과 함께 다시 맡김 → 두 번째 검증 통과 → 끝남
 #  G. 작업판 순서 · 예약: planner 가 앞선 일(after)이 있는 일 둘을 한꺼번에 new_session 으로 맡김 → 둘째는 예약(확인은 그때 한 번) → 첫째가 끝나면 앱이 묻지 않고 둘째를 첫째 브랜치에서 시작
 #  H. 끝난 일 합치기(G 뒤): 저장소 검증 명령을 두고 작업판 창 [끝난 일 합치기] → 확인 → 순서대로 main 에 합침 → 검증 통과 → 작업 트리 지우기 확인
+#  I. 작업판 토큰 상한(-TokenLimit): worker 에 오래 걸리는 일을 맡김 → 1분 검사에서 상한을 넘음 → 앱이 턴을 멈추고(Esc) 막힘
 #  D. 작업판 · 나눠 맡기기: 작업판 창에서 planner 에 목표 → board_add · board_assign → worker 답 → 작업판에 끝남 · 결과 → planner 가 모아 보고
 # Claude 는 시험용 설정(acceptEdits, Haiku). Codex 는 사용자 설정 그대로라, 끝나면 시험이 만든 Codex 대화 · 신뢰 항목을 지운다.
 $ErrorActionPreference = "Stop"
@@ -105,7 +107,7 @@ $chain = @{
 }
 @{
     Language = "ko"; WelcomeShown = $true; ShowUsage = $false; AgyPluginAsked = $true
-    Delegate = @{ SessionTool = $true; SessionToolConfirm = $true; SessionMaxPerHour = 10; BoardWorktrees = $true }
+    Delegate = @{ SessionTool = $true; SessionToolConfirm = $true; SessionMaxPerHour = 10; BoardWorktrees = $true; BoardTokenLimit = $TokenLimit }
     Chains = @($chain)
 } | ConvertTo-Json -Depth 6 | Set-Content $settingsFile -Encoding utf8
 
@@ -220,6 +222,43 @@ try {
     $ok = WaitUntil { (Ready "s0") -and (Ready "s1") } 90
     Check "처음: planner · worker Claude 가 입력을 기다림" $ok ((@(Get-MsmListText $app)) -join " // ")
     Set-MsmActive $app | Out-Null
+
+    # ── I. 작업판 토큰 상한 ──
+    if ($TokenLimit -gt 0) {
+        Get-ChildItem $work -Filter "n*.txt" -ErrorAction SilentlyContinue | Remove-Item -Force
+        AppMenu "작업판…"
+        $bw = WindowWith "GoalBox" 10
+        if ($bw) {
+            (ById $bw "GoalBox").GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue(
+                "Put one task on the board and assign it to the session titled worker (no new session): create the files n1.txt through n60.txt in its folder, one Write call per file, one at a time, each containing only its number. Then wait for the task with board_list.")
+            Press (Buttons $bw "나눠 맡기기" | Select-Object -Last 1)
+            $blocked = WaitUntil {
+                if (-not (Test-Path $boardFile)) { return $false }
+                @(Get-Content $boardFile -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ } | Where-Object { $_.Status -eq 3 -and "$($_.Result)" -match '토큰 상한' }).Count -ge 1
+            } 420 {
+                if ((Status "planner") -match '확인 필요') { Send "s0" @("wait:500", "key:Enter"); Start-Sleep -Seconds 2 }
+                if ((Status "worker") -match '확인 필요') { Send "s1" @("wait:500", "key:Enter"); Start-Sleep -Seconds 2 }
+                foreach ($w in Windows) { $b = Buttons $w "넣기"; if ($b.Count) { Press $b[0]; Start-Sleep -Seconds 1; break } }
+            }
+            $tasks = if (Test-Path $boardFile) { @(Get-Content $boardFile -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ }) } else { @() }
+            $summary = ($tasks | ForEach-Object { "$($_.Id) $($_.Status) $($_.AssigneeTitle) [$($_.Result)] tokens=$($_.Tokens.Input)/$($_.Tokens.Output)" }) -join " // "
+            Check "토큰 상한: worker 의 일이 상한을 넘어 막힘" $blocked $summary
+            $log = Join-Path $env:LOCALAPPDATA ("MultiSessionManager\logs\app-{0:yyyyMMdd}.log" -f (Get-Date))
+            $hit = if (Test-Path $log) { Select-String -Path $log -SimpleMatch "작업판 토큰 상한" | Where-Object { $_.Line -match '턴 멈춤' } | Select-Object -Last 1 } else { $null }
+            Check "토큰 상한: 앱이 턴을 멈춤(로그)" ([bool]$hit) "$hit"
+            $idle = WaitUntil { (Status "worker") -match '입력 대기' } 60 { if ((Status "worker") -match '확인 필요') { Send "s1" @("wait:500", "key:Enter"); Start-Sleep -Seconds 2 } }
+            $made = @(Get-ChildItem $work -Filter "n*.txt" -ErrorAction SilentlyContinue).Count
+            Check "토큰 상한: worker 가 멈춰 입력을 기다림(60개를 다 만들지 못함)" ($idle -and $made -lt 60) "파일 $made 개"
+            Start-Sleep -Seconds 70
+            $after = @(Get-ChildItem $work -Filter "n*.txt" -ErrorAction SilentlyContinue).Count
+            $still = @(Get-Content $boardFile -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ } | Where-Object { $_.Status -eq 3 -and "$($_.Result)" -match '토큰 상한' }).Count
+            Check "토큰 상한: 멈춘 뒤 더 만들지 않고 막힘이 그대로" ($after -eq $made -and $still -ge 1) "$made → $after"
+            $listText = AllText $bw
+            Check "토큰 상한: 창에 막힘 · 까닭" ($listText -match '막힘' -and $listText -match '토큰 상한') ($listText.Substring(0, [math]::Min(300, $listText.Length)))
+            Save-MsmShot $app (Join-Path $OutDir "p5_i_tokens.png")
+            try { $bw.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() } catch { }
+        }
+    }
 
     # ── D. 작업판 · 나눠 맡기기 (A 보다 먼저: 두 세션이 비어 있을 때) ──
     if (-not $SkipBoard) {

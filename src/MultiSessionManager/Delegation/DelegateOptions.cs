@@ -110,6 +110,11 @@ public sealed class DelegateOptions
 
     public const int BoardVerifyRetriesLimit = 5;
 
+    /// <summary>작업판 일마다 토큰 상한(입력 + 출력, 캐시 읽기는 뺀다). 넘으면 그 턴을 멈추고 막힘. 0 이면 보지 않는다.</summary>
+    public long BoardTokenLimit { get; set; }
+
+    public const long BoardTokenLimitMax = 10_000_000;
+
     /// <summary>검증 명령 한 번의 시간 상한(분).</summary>
     public int BoardVerifyTimeoutMinutes { get; set; } = 10;
 
@@ -156,6 +161,7 @@ public sealed class DelegateOptions
         SessionMaxPerHour = Math.Clamp(SessionMaxPerHour, 1, SessionPerHourLimit);
         BoardVerifyRetries = Math.Clamp(BoardVerifyRetries, 0, BoardVerifyRetriesLimit);
         BoardVerifyTimeoutMinutes = Math.Clamp(BoardVerifyTimeoutMinutes, 1, 60);
+        BoardTokenLimit = Math.Clamp(BoardTokenLimit, 0, BoardTokenLimitMax);
         BoardVerify ??= [];
         BoardVerify.RemoveAll(v => string.IsNullOrWhiteSpace(v.Path) || string.IsNullOrWhiteSpace(v.Command));
         ExtraInstructions ??= "";

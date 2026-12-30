@@ -850,4 +850,182 @@ public sealed class TaskBoardTests
         await rig.Relay.HandleAsync(rig.Worker, SessionRelay.AnswerTool, new JsonObject { ["request_id"] = request, ["answer"] = "late" }, (_, _, _) => Task.FromResult(true));
         Assert.False(rig.Board.Get(id)!.Unconfirmed);
     }
+
+    // ── 일마다 토큰 상한 ──
+
+    [Fact]
+    public async Task Over_the_token_limit_the_turn_is_stopped_and_the_task_blocked()
+    {
+        var rig = new Rig();
+        var used = new MultiSessionManager.Usage.TaskTokens(400, 900_000, 100);
+        rig.Board.MeasureTokens = (_, _, _) => Task.FromResult<MultiSessionManager.Usage.TaskTokens?>(used);
+        long limit = 1_000;
+        rig.Board.TokenLimit = () => limit;
+        var stopped = new List<string>();
+        rig.Board.StopTurn = stopped.Add;
+        var events = new List<BoardEvent>();
+        rig.Board.Event += events.Add;
+        var id = await rig.AddTask("big");
+        await Assign(rig, id, "worker");
+        // 맡기는 글에 상한이 적힌다.
+        Assert.Contains("1,000", rig.Delivered.Single().Text);
+
+        // 캐시 읽기는 세지 않는다: 500 은 상한 안. 지금까지 쓴 양만 판에 적는다.
+        await rig.Board.CheckTokensAsync();
+        var task = rig.Board.Get(id)!;
+        Assert.Equal(BoardStatus.Doing, task.Status);
+        Assert.Equal(used, task.Tokens);
+        Assert.Empty(stopped);
+        Assert.Contains("900,000", rig.Board.Describe());
+
+        used = new MultiSessionManager.Usage.TaskTokens(800, 900_000, 300);
+        var request = rig.RequestIn(rig.Worker);
+        await rig.Board.CheckTokensAsync();
+        Assert.Equal(BoardStatus.Blocked, task.Status);
+        Assert.Equal([rig.Worker.Id], stopped);
+        Assert.Contains("1,100", task.Result);
+        Assert.NotNull(task.FinishedAt);
+        Assert.Equal([BoardEventKind.Blocked, BoardEventKind.AllDone], events.Select(e => e.Kind));
+        Assert.Contains("1,100", MultiSessionManager.Messaging.SlackBoard.Body(events[0]));
+
+        // 멈춘 턴의 끝과 늦은 답은 막힘을 덮지 않는다.
+        rig.Busy.Remove(rig.Worker.Id);
+        await rig.Relay.OnTurnEndedAsync(rig.Worker, TimeSpan.Zero);
+        await rig.Relay.HandleAsync(rig.Worker, SessionRelay.AnswerTool, new JsonObject { ["request_id"] = request, ["answer"] = "half" }, (_, _, _) => Task.FromResult(true));
+        Assert.Equal(BoardStatus.Blocked, task.Status);
+        Assert.Contains("1,100", task.Result);
+        Assert.Equal(2, events.Count);
+
+        // 다시 세어도 막힌 일은 건드리지 않는다.
+        await rig.Board.CheckTokensAsync();
+        Assert.Single(stopped);
+    }
+
+    [Fact]
+    public async Task Without_a_limit_tokens_are_only_recorded()
+    {
+        var rig = new Rig();
+        rig.Board.MeasureTokens = (_, _, _) => Task.FromResult<MultiSessionManager.Usage.TaskTokens?>(new(5_000_000, 0, 5_000_000));
+        rig.Board.TokenLimit = () => 0;
+        var stopped = new List<string>();
+        rig.Board.StopTurn = stopped.Add;
+        var id = await rig.AddTask("x");
+        await Assign(rig, id, "worker");
+        Assert.DoesNotContain("입력 + 출력", rig.Delivered.Single().Text);
+        await rig.Board.CheckTokensAsync();
+        Assert.Equal(BoardStatus.Doing, rig.Board.Get(id)!.Status);
+        Assert.Equal(10_000_000, TaskBoard.Counted(rig.Board.Get(id)!.Tokens!));
+        Assert.Empty(stopped);
+    }
+
+    [Fact]
+    public async Task Counting_skips_tasks_being_verified_and_clis_that_cannot_be_counted()
+    {
+        var rig = new Rig();
+        var calls = 0;
+        rig.Board.MeasureTokens = (_, _, _) => { calls++; return Task.FromResult<MultiSessionManager.Usage.TaskTokens?>(null); };
+        rig.Board.TokenLimit = () => 10;
+        var stopped = new List<string>();
+        rig.Board.StopTurn = stopped.Add;
+        var id = await rig.AddTask("x");
+        await Assign(rig, id, "worker");
+        await rig.Board.CheckTokensAsync();
+        Assert.Equal(1, calls);
+        Assert.Equal(BoardStatus.Doing, rig.Board.Get(id)!.Status);
+        Assert.Null(rig.Board.Get(id)!.Tokens);
+        rig.Board.Get(id)!.Verifying = true;
+        await rig.Board.CheckTokensAsync();
+        Assert.Equal(1, calls);
+        Assert.Empty(stopped);
+    }
+
+    // ── Slack 에서 작업판 다루기 ──
+
+    [Theory]
+    [InlineData("작업판", "Board", "")]
+    [InlineData("작업판 끝남 t-1a2b", "BoardDone", "t-1a2b")]
+    [InlineData("작업판 다시 t-1a2b", "BoardRetry", "t-1a2b")]
+    [InlineData("board done t-9", "BoardDone", "t-9")]
+    [InlineData("board retry t-9", "BoardRetry", "t-9")]
+    [InlineData("작업판 끝남", "BoardDone", "")]
+    [InlineData("작업판 아무말", "Board", "")]
+    public void Slack_board_commands(string text, string kind, string id)
+    {
+        var c = MultiSessionManager.Messaging.SlackCommand.Parse(text);
+        Assert.Equal(kind, c.Kind.ToString());
+        Assert.Equal(id, c.Argument);
+        Assert.Equal(kind != "Board", c.IsBoardAction);
+        Assert.False(c.IsInput);
+    }
+
+    private static readonly System.Text.Json.JsonSerializerOptions Plain = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    [Fact]
+    public async Task Slack_shows_buttons_only_for_tasks_that_need_a_hand()
+    {
+        var rig = new Rig();
+        var done = await rig.AddTask("done one");
+        await Assign(rig, done, "worker");
+        await Answer(rig, "ok");
+        rig.Busy.Remove(rig.Worker.Id);
+        var blocked = await rig.AddTask("stuck one");
+        await Assign(rig, blocked, "worker");
+        rig.Board.Update(blocked, "blocked", "needs a key");
+
+        var view = MultiSessionManager.Messaging.SlackBoard.View(rig.Board, buttons: true).Blocks!.ToJsonString(Plain);
+        Assert.Contains("작업판 다시 " + blocked, view);
+        Assert.Contains("작업판 끝남 " + blocked, view);
+        Assert.DoesNotContain("작업판 다시 " + done, view);
+        Assert.DoesNotContain("msm_board", MultiSessionManager.Messaging.SlackBoard.View(rig.Board, buttons: false).Blocks!.ToJsonString(Plain));
+
+        var task = rig.Board.Get(blocked)!;
+        Assert.Contains("msm_board_retry", MultiSessionManager.Messaging.SlackBoard.Post(new BoardEvent(BoardEventKind.Blocked, task), buttons: true).Blocks!.ToJsonString(Plain));
+        Assert.DoesNotContain("msm_board", MultiSessionManager.Messaging.SlackBoard.Post(new BoardEvent(BoardEventKind.Blocked, task)).Blocks!.ToJsonString(Plain));
+        Assert.DoesNotContain("msm_board", MultiSessionManager.Messaging.SlackBoard.Post(new BoardEvent(BoardEventKind.Done, rig.Board.Get(done)!), buttons: true).Blocks!.ToJsonString(Plain));
+    }
+
+    [Fact]
+    public async Task A_blocked_task_can_be_handed_back_to_its_session()
+    {
+        var rig = new Rig();
+        rig.Board.MeasureTokens = (_, _, _) => Task.FromResult<MultiSessionManager.Usage.TaskTokens?>(new(5_000, 0, 1_000));
+        rig.Board.TokenLimit = () => 1_000;
+        rig.Board.StopTurn = _ => { };
+        var id = await rig.AddTask("big");
+        await Assign(rig, id, "worker");
+        await rig.Board.CheckTokensAsync();
+        var task = rig.Board.Get(id)!;
+        Assert.Equal(BoardStatus.Blocked, task.Status);
+
+        // 세션이 아직 일하는 중이면 넣지 않는다.
+        var (busy, busyError) = await rig.Board.RetryAsync(id, "slack");
+        Assert.True(busyError);
+        Assert.Contains("worker", busy);
+
+        rig.Busy.Remove(rig.Worker.Id);
+        await rig.Relay.OnTurnEndedAsync(rig.Worker, TimeSpan.Zero);
+        var events = new List<BoardEvent>();
+        rig.Board.Event += events.Add;
+        rig.Board.TokenLimit = () => 0;
+        var (text, error) = await rig.Board.RetryAsync(id, "slack");
+        Assert.False(error, text);
+        Assert.Equal(BoardStatus.Doing, task.Status);
+        Assert.Null(task.Tokens);
+        Assert.Null(task.Result);
+        var sent = rig.Delivered.Last();
+        Assert.Equal(rig.Worker.Id, sent.To);
+        Assert.Contains("big", sent.Text);
+        Assert.Contains("1,000", sent.Text);
+
+        // 답하면 여느 때처럼 끝남.
+        await Answer(rig, "finished the rest");
+        await Until(() => task.Status == BoardStatus.Done, "다시 맡긴 일이 끝남");
+        Assert.Equal("finished the rest", task.Result);
+        await Until(() => events.Any(e => e.Kind == BoardEventKind.AllDone), "다시 모두 끝남 알림");
+
+        var (again, againError) = await rig.Board.RetryAsync(id, "slack");
+        Assert.True(againError);
+        Assert.Contains(id, again);
+        Assert.True((await rig.Board.RetryAsync("t-none", "slack")).IsError);
+    }
 }

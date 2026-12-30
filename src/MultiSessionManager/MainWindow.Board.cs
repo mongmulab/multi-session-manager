@@ -95,11 +95,29 @@ public partial class MainWindow
     private System.Windows.Threading.DispatcherTimer? _boardQueueTimer;
 
     /// <summary>작업판 토큰 세기: 맡은 세션의 CLI 대화 기록에서 그 구간을 센다(디스크를 보므로 UI 스레드 밖에서).</summary>
-    private void WireBoardTokens(TaskBoard board) =>
+    private void WireBoardTokens(TaskBoard board)
+    {
         board.MeasureTokens = (task, from, to) =>
             task.AssigneeId is { } id && Find(id) is { } session
                 ? Task.Run(() => _router.Tokens(session.Record, from, to))
                 : Task.FromResult<Usage.TaskTokens?>(null);
+        board.TokenLimit = () => App.Settings.Delegate.BoardTokenLimit;
+        board.StopTurn = id =>
+        {
+            if (Find(id) is not { IsRunning: true } session) return;
+            session.Write("\u001b");
+            SetStatus(Loc.F("board.tokenLimitStopped", session.Title));
+        };
+        // 진행 중인 일의 토큰을 1분마다 센다(지금까지 쓴 양을 판에 보이고, 상한을 넘으면 멈춘다).
+        _boardTokenTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
+        _boardTokenTimer.Tick += async (_, _) =>
+        {
+            if (board.Tasks.Any(t => t.Status == Delegation.BoardStatus.Doing)) await board.CheckTokensAsync();
+        };
+        _boardTokenTimer.Start();
+    }
+
+    private System.Windows.Threading.DispatcherTimer? _boardTokenTimer;
 
     /// <summary>
     /// 작업판 알림. Slack 은 설정(작업판 알림 · 보고 있을 때도)대로 모든 종류를, Windows 알림은 자리를 비웠을 때 막힘과 모두 끝남만 보낸다
@@ -110,7 +128,7 @@ public partial class MainWindow
         AppLog.Info($"작업판 알림 {e.Kind} {e.Task.Id}");
         var slack = App.Settings.Slack;
         if (_slack is { State: Messaging.SlackState.Connected } && slack.NotifyBoard && (slack.WhenLooking || !IsLooking))
-            _ = SendSlackAsync(Messaging.SlackBoard.Post(e), null);
+            _ = SendSlackAsync(Messaging.SlackBoard.Post(e, slack.Buttons && slack.AllowInput), null);
         if (_tray is not null && App.Settings.Notify && !IsLooking && e.Kind is BoardEventKind.Blocked or BoardEventKind.AllDone)
             _tray.Notify(Loc.T("board.title"), Messaging.SlackBoard.Line(e), e);
     }

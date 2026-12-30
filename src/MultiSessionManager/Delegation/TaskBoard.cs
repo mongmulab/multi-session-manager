@@ -167,6 +167,73 @@ public sealed class TaskBoard
     /// </summary>
     public Func<BoardTask, DateTimeOffset, DateTimeOffset, Task<Usage.TaskTokens?>>? MeasureTokens { get; set; }
 
+    /// <summary>일마다 토큰 상한(입력 + 출력). 0 이하면 보지 않는다. 앱이 준다(설정).</summary>
+    public Func<long>? TokenLimit { get; set; }
+
+    /// <summary>상한을 넘은 세션의 턴을 멈춘다(Esc). 앱이 준다.</summary>
+    public Action<string>? StopTurn { get; set; }
+
+    private bool _checkingTokens;
+
+    /// <summary>상한에 세는 토큰: 입력 + 출력. 캐시 읽기는 싸고 커서 뺀다.</summary>
+    public static long Counted(Usage.TaskTokens t) => t.Input + t.Output;
+
+    /// <summary>
+    /// 진행 중인 일마다 맡긴 때부터 지금까지 쓴 토큰을 세어 판에 적고, 상한을 넘으면 그 턴을 멈추고 막힘으로 둔다.
+    /// 앱이 1분마다 부른다. 검증 중인 일은 세지 않는다(그 사이 에이전트는 쓰지 않는다). 셀 수 없는 CLI 는 건너뛴다.
+    /// </summary>
+    public async Task CheckTokensAsync()
+    {
+        if (MeasureTokens is null || _checkingTokens) return;
+        var limit = TokenLimit?.Invoke() ?? 0;
+        _checkingTokens = true;
+        try
+        {
+            foreach (var task in _tasks.Where(t => t is { Status: BoardStatus.Doing, Verifying: false, StartedAt: not null, AssigneeId: not null }).ToList())
+            {
+                var start = task.StartedAt!.Value;
+                var assignee = task.AssigneeId!;
+                var request = task.RequestId;
+                Usage.TaskTokens? tokens;
+                try
+                {
+                    tokens = await MeasureTokens(task, start, Now());
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+                {
+                    AppLog.Info($"작업판 토큰 세기 실패 {task.Id}: {ex.Message}");
+                    continue;
+                }
+                // 세는 사이 끝났거나 다시 맡겨졌으면 버린다.
+                if (tokens is null || !_tasks.Contains(task) || task.Status != BoardStatus.Doing || task.Verifying
+                    || task.StartedAt != start || task.AssigneeId != assignee || task.RequestId != request)
+                    continue;
+                if (limit <= 0 || Counted(tokens) <= limit)
+                {
+                    if (task.Tokens != tokens) { task.Tokens = tokens; Save(); }
+                    continue;
+                }
+                AppLog.Info($"작업판 토큰 상한 {task.Id} {Counted(tokens)} > {limit}, 턴 멈춤 {assignee}");
+                task.Tokens = tokens;
+                task.Status = BoardStatus.Blocked;
+                // 멈춘 턴의 끝 · 늦은 답이 막힘을 덮지 않게 요청을 뗀다.
+                task.RequestId = null;
+                task.Result = Loc.F("board.tokenLimitHit", Counted(tokens).ToString("N0"), limit.ToString("N0"));
+                // 알림 · 창이 지난 검증 기록 대신 막힌 까닭을 보이게.
+                task.VerifyNote = null;
+                task.UpdatedAt = Now();
+                task.FinishedAt = Now();
+                StopTurn?.Invoke(assignee);
+                Save();
+                Raise(BoardEventKind.Blocked, task);
+            }
+        }
+        finally
+        {
+            _checkingTokens = false;
+        }
+    }
+
     /// <summary>일이 끝나거나 막히거나 다시 맡겨지거나 예약대로 맡겨졌다. 열린 일이 다 끝나면 AllDone 이 한 번 더 온다.</summary>
     public event Action<BoardEvent>? Event;
 
@@ -690,11 +757,13 @@ public sealed class TaskBoard
         catch (Exception ex) when (ex is IOException or InvalidOperationException) { return null; }
     }
 
-    private static string Message(BoardTask task, string? repo)
+    private string Message(BoardTask task, string? repo)
     {
         var commands = new[] { repo, task.Verify }.OfType<string>().Distinct().ToList();
+        var limit = TokenLimit?.Invoke() ?? 0;
         return task.Title + (task.Detail.Length > 0 ? "\n\n" + task.Detail : "")
-            + (commands.Count == 0 ? "" : "\n\n" + Loc.F("board.verifyLine", string.Join("`, `", commands)));
+            + (commands.Count == 0 ? "" : "\n\n" + Loc.F("board.verifyLine", string.Join("`, `", commands)))
+            + (limit > 0 ? "\n\n" + Loc.F("board.tokenLimitLine", limit.ToString("N0")) : "");
     }
 
     private static void StartVerify(BoardTask task, string? command, string? folder)
@@ -772,6 +841,37 @@ public sealed class TaskBoard
         task.UpdatedAt = Now();
         Save();
         Finish(task, BoardEventKind.Blocked);
+    }
+
+    /// <summary>
+    /// 막힘이거나 확인 전인 일을 맡았던 세션에 다시 맡긴다(사람이 Slack 에서). 지난 결과 끝을 붙이고, 시간 · 토큰 · 검증 횟수는 새로 센다.
+    /// 세션이 없거나 바쁘면 그 까닭을 돌려준다.
+    /// </summary>
+    /// <param name="fromId">보낸 쪽(세션이 아님). 답은 판이 받는다.</param>
+    public async Task<(string Text, bool IsError)> RetryAsync(string id, string fromId)
+    {
+        if (Find(id) is not { } task) return (Loc.F("board.unknown", id), true);
+        if (task.Status != BoardStatus.Blocked && !task.Unconfirmed) return (Loc.F("board.retryNotBlocked", task.Id), true);
+        if (task.AssigneeId is not { } sid || _relay.Find(sid) is not { } session) return (Loc.F("board.retryNoSession", task.Id), true);
+        if (!_relay.CanReceive(session)) return (Loc.F("board.retryBusy", task.Id, session.Title), true);
+        var previous = task.Result is { Length: > 0 } r ? "\n\n" + Loc.F("board.retryPrevious", r.Length > 1500 ? "…" + r[^1500..] : r) : "";
+        var request = await _relay.SendAsync(fromId, session, Message(task, task.VerifyCommand) + previous,
+            Loc.F("board.label", task.Id) + " · " + Loc.T("board.retryHead"));
+        if (request is null) return (Loc.F("board.retryBusy", task.Id, session.Title), true);
+        if (!_tasks.Contains(task)) return (Loc.F("board.unknown", id), true);
+        task.Status = BoardStatus.Doing;
+        task.RequestId = request.Id;
+        task.Retries = 0;
+        task.Verifying = false;
+        task.VerifyNote = null;
+        task.Queue = null;
+        task.Result = null;
+        Started(task);
+        task.UpdatedAt = Now();
+        _allDoneSent = false;
+        AppLog.Info($"작업판 다시 맡김(사람) {task.Id} → {session.Id} {request.Id}");
+        Save();
+        return (Loc.F("board.retried", task.Id, session.Title), false);
     }
 
     private void Started(BoardTask task)
