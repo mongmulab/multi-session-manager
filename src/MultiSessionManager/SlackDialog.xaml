@@ -39,6 +39,7 @@
             <TextBlock Grid.Row="5" Grid.Column="1" Text="{l:T slack.userIdHint}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" />
         </Grid>
         <CheckBox x:Name="NotifyDoneBox" Content="{l:T slack.notifyDone}" Foreground="{StaticResource TextBrush}" Margin="0,12,0,0" />
+        <CheckBox x:Name="NotifyBoardBox" Content="{l:T slack.notifyBoard}" Foreground="{StaticResource TextBrush}" Margin="0,6,0,0" />
         <CheckBox x:Name="WhenLookingBox" Content="{l:T slack.whenLooking}" Foreground="{StaticResource TextBrush}" Margin="0,6,0,0" />
         <CheckBox x:Name="AllowInputBox" Content="{l:T slack.allowInput}" Foreground="{StaticResource TextBrush}" Margin="0,6,0,0" />
         <TextBlock Text="{l:T slack.allowInputWarn}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="20,2,0,0" />

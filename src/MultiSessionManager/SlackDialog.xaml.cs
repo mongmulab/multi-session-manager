@@ -28,6 +28,7 @@ public partial class SlackDialog : Window
         EnabledBox.IsChecked = options.Enabled;
         UserIdBox.Text = options.UserId ?? "";
         NotifyDoneBox.IsChecked = options.NotifyDone;
+        NotifyBoardBox.IsChecked = options.NotifyBoard;
         WhenLookingBox.IsChecked = options.WhenLooking;
         AllowInputBox.IsChecked = options.AllowInput;
         ButtonsBox.IsChecked = options.Buttons;
@@ -164,6 +165,7 @@ public partial class SlackDialog : Window
         _options.Enabled = EnabledBox.IsChecked == true;
         _options.UserId = UserIdBox.Text.Trim();
         _options.NotifyDone = NotifyDoneBox.IsChecked == true;
+        _options.NotifyBoard = NotifyBoardBox.IsChecked == true;
         _options.WhenLooking = WhenLookingBox.IsChecked == true;
         _options.AllowInput = AllowInputBox.IsChecked == true;
         _options.Buttons = ButtonsBox.IsChecked == true;

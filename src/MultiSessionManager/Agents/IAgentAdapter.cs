@@ -41,6 +41,9 @@ public interface IAgentAdapter
     /// </summary>
     bool Bind(SessionRecord session, IReadOnlySet<string> claimed) => false;
 
+    /// <summary>이 세션의 대화 기록에서 그 시간 구간에 쓴 토큰. 기록에 토큰이 없는 CLI(agy)나 기록을 못 찾으면 null. 디스크를 본다.</summary>
+    Usage.TaskTokens? Tokens(SessionRecord session, DateTimeOffset from, DateTimeOffset to) => null;
+
     /// <summary>지난 대화를 골라 이어 열 수 있는지.</summary>
     bool CanListConversations => false;
 

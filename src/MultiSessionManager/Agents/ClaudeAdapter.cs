@@ -141,4 +141,7 @@ public sealed class ClaudeAdapter : IAgentAdapter
 
     public bool HasConversation(SessionRecord session) =>
         ClaudeTranscriptLocator.Find(_projectsDirectory, session.AgentSessionId) is not null;
+
+    public Usage.TaskTokens? Tokens(SessionRecord session, DateTimeOffset from, DateTimeOffset to) =>
+        ClaudeTranscriptLocator.Find(_projectsDirectory, session.AgentSessionId) is { } path ? Usage.TaskUsage.Claude(path, from, to) : null;
 }

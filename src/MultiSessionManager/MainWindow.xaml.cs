@@ -152,6 +152,9 @@ public partial class MainWindow : Window
             _taskBoard.Changed += () => Dispatcher.BeginInvoke(UpdateBoardStatus);
             _taskBoard.Spawn = SpawnBoardWorktreeAsync;
             WireBoardVerify(_taskBoard);
+            WireBoardQueue(_taskBoard);
+            WireBoardTokens(_taskBoard);
+            _taskBoard.Event += e => Dispatcher.BeginInvoke(() => OnBoardEvent(e));
             Dispatcher.BeginInvoke(UpdateBoardStatus);
             _chains.StepStarted += OnChainStep;
             _chains.Finished += OnChainFinished;
@@ -1657,7 +1660,8 @@ public partial class MainWindow : Window
             _tray.NotificationClicked += tag =>
             {
                 ShowFromTray();
-                if (Find(tag as string) is { } session) GoTo(session);
+                if (tag is Delegation.BoardEvent) OpenBoard();
+                else if (Find(tag as string) is { } session) GoTo(session);
             };
             _tray.MenuItems = TrayMenu;
             _tray.MenuChosen += OnTrayMenu;

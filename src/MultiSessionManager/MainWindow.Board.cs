@@ -31,8 +31,14 @@ public partial class MainWindow
         var name = FreeWorktreeName(root, "board-" + task.Id[2..]);
         var path = Git.GitWorktree.PathFor(root, name);
         var branch = Git.GitWorktree.BranchPrefix + name;
-        if (o.SessionToolConfirm && !await ConfirmBoardSpawnAsync(from, kind, path, branch, message)) return (null, Loc.T("relay.declined"));
-        var (created, error) = await Task.Run(() => Git.GitWorktree.Add(root, name));
+        // 앞선 일의 브랜치에서 시작한다. 같은 저장소에 그 브랜치가 있을 때만.
+        if (task.StartBranch is { } start && !await Task.Run(() => Git.GitCli.Run(root, "rev-parse", "--verify", "--quiet", "refs/heads/" + start).Ok))
+            task.StartBranch = null;
+        // 예약할 때 이미 물었다(앞선 일을 기다린 맡기기).
+        var approved = task.Queue is { Approved: true };
+        if (o.SessionToolConfirm && !approved && !await ConfirmBoardSpawnAsync(from, kind, path, branch, message)) return (null, Loc.T("relay.declined"));
+        var startAt = task.StartBranch ?? "HEAD";
+        var (created, error) = await Task.Run(() => Git.GitWorktree.Add(root, name, startAt));
         if (created is null)
         {
             AppLog.Info($"작업판 작업 트리 실패 {root} {name}: {error}");
@@ -67,6 +73,46 @@ public partial class MainWindow
             ? App.Settings.Delegate.VerifyCommandFor(root) : null;
         board.RunVerify = (folder, command) => VerifyRunner.RunAsync(folder, command, TimeSpan.FromMinutes(App.Settings.Delegate.BoardVerifyTimeoutMinutes));
         board.VerifyRetries = () => App.Settings.Delegate.BoardVerifyRetries;
+    }
+
+    /// <summary>작업판 맡기기 예약: 앞선 일을 기다리는 new_session 확인 창과, 몇 초마다 예약을 살피는 시계.</summary>
+    private void WireBoardQueue(TaskBoard board)
+    {
+        board.ConfirmQueuedSpawn = (from, task, agent, message) =>
+        {
+            var kind = _router.Kinds.FirstOrDefault(k => string.Equals(k, agent, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(AgentRouter.DisplayName(k), agent, StringComparison.OrdinalIgnoreCase)) ?? agent;
+            return ConfirmBoardSpawnAsync(from, kind, Loc.T("board.queuePathLater"), Loc.T("board.queuePathLater"), message + "\n\n" + Loc.T("board.queueConfirmTail"));
+        };
+        _boardQueueTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        _boardQueueTimer.Tick += async (_, _) =>
+        {
+            if (board.HasQueued) await board.PumpAsync();
+        };
+        _boardQueueTimer.Start();
+    }
+
+    private System.Windows.Threading.DispatcherTimer? _boardQueueTimer;
+
+    /// <summary>작업판 토큰 세기: 맡은 세션의 CLI 대화 기록에서 그 구간을 센다(디스크를 보므로 UI 스레드 밖에서).</summary>
+    private void WireBoardTokens(TaskBoard board) =>
+        board.MeasureTokens = (task, from, to) =>
+            task.AssigneeId is { } id && Find(id) is { } session
+                ? Task.Run(() => _router.Tokens(session.Record, from, to))
+                : Task.FromResult<Usage.TaskTokens?>(null);
+
+    /// <summary>
+    /// 작업판 알림. Slack 은 설정(작업판 알림 · 보고 있을 때도)대로 모든 종류를, Windows 알림은 자리를 비웠을 때 막힘과 모두 끝남만 보낸다
+    /// (끝남 하나하나는 세션의 턴 끝 알림과 겹친다).
+    /// </summary>
+    private void OnBoardEvent(BoardEvent e)
+    {
+        AppLog.Info($"작업판 알림 {e.Kind} {e.Task.Id}");
+        var slack = App.Settings.Slack;
+        if (_slack is { State: Messaging.SlackState.Connected } && slack.NotifyBoard && (slack.WhenLooking || !IsLooking))
+            _ = SendSlackAsync(Messaging.SlackBoard.Post(e), null);
+        if (_tray is not null && App.Settings.Notify && !IsLooking && e.Kind is BoardEventKind.Blocked or BoardEventKind.AllDone)
+            _tray.Notify(Loc.T("board.title"), Messaging.SlackBoard.Line(e), e);
     }
 
     private static string FreeWorktreeName(string root, string name)

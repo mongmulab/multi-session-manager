@@ -53,6 +53,7 @@
             <Button x:Name="DiffButton" Content="{l:T board.diff}" Padding="10,4" Margin="8,0,0,0" Click="OnDiff" />
             <Button x:Name="MergeButton" Content="{l:T board.merge}" Padding="10,4" Margin="8,0,0,0" Click="OnMerge" />
             <Button x:Name="CleanButton" Content="{l:T board.clean}" Padding="10,4" Margin="8,0,0,0" Click="OnClean" />
+            <Button x:Name="MarkDoneButton" Content="{l:T board.markDone}" Padding="10,4" Margin="8,0,0,0" Click="OnMarkDone" ToolTip="{l:T board.markDoneTip}" />
         </StackPanel>
 
         <TextBlock x:Name="CountText" DockPanel.Dock="Top" Margin="0,10,0,4" FontWeight="SemiBold" />
