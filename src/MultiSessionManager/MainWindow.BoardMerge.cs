@@ -40,7 +40,7 @@ public partial class MainWindow
     private void MergeInfo(string text, bool error)
     {
         SetStatus(text.Split('\n')[0]);
-        _boardWindow?.ShowMergeInfo(text, error);
+        _boardWindow?.ShowInfo(text, error);
     }
 
     /// <returns>다음 저장소로 넘어가도 되면 true.</returns>

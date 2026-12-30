@@ -24,9 +24,15 @@ public partial class BoardWindow : Window
     public event Action<BoardTask>? Merge;
     public event Action<BoardTask>? Clean;
     public event Action? MergeAll;
+    public event Action? Report;
 
     /// <summary>세션의 저장소(맨 위 폴더)와 그 저장소의 검증 명령. 저장소가 아니면 Root 가 null.</summary>
     public Func<Session, Task<(string? Root, string? Command)>>? LoadVerify { get; set; }
+
+    /// <summary>저장해 둔 묶음들과, 묶음 저장(같은 이름이면 바꿈) · 지우기.</summary>
+    public Func<IReadOnlyList<BoardTemplate>>? Templates { get; set; }
+    public Action<BoardTemplate>? SaveTemplate { get; set; }
+    public Action<string>? DeleteTemplate { get; set; }
 
     /// <summary>저장소의 검증 명령을 저장한다(빈 글이면 지운다).</summary>
     public Action<string, string>? SaveVerify { get; set; }
@@ -56,6 +62,65 @@ public partial class BoardWindow : Window
         Activated += (_, _) => FillPlanners();
         Render();
         FillPlanners();
+        Loaded += (_, _) => FillTemplates(null);
+    }
+
+    private void FillTemplates(string? select)
+    {
+        var current = select ?? (TemplateBox.SelectedItem as ComboBoxItem)?.Tag as string;
+        TemplateBox.Items.Clear();
+        foreach (var t in Templates?.Invoke() ?? [])
+        {
+            var item = new ComboBoxItem { Content = t.Label, Tag = t.Name };
+            TemplateBox.Items.Add(item);
+            if (t.Name == current) TemplateBox.SelectedItem = item;
+        }
+        if (TemplateBox.SelectedIndex < 0 && TemplateBox.Items.Count > 0) TemplateBox.SelectedIndex = 0;
+        TemplateLoadButton.IsEnabled = TemplateDeleteButton.IsEnabled = TemplateBox.Items.Count > 0;
+        TemplateSaveButton.IsEnabled = _board.Tasks.Count > 0;
+    }
+
+    private BoardTemplate? SelectedTemplate =>
+        (TemplateBox.SelectedItem as ComboBoxItem)?.Tag is string name ? Templates?.Invoke().FirstOrDefault(t => t.Name == name) : null;
+
+    /// <summary>묶음을 판에 올리고, 고른 세션이 맡기도록 목표 칸을 채운다(누르는 것은 사람).</summary>
+    private void OnLoadTemplate(object sender, RoutedEventArgs e)
+    {
+        SplitError.Visibility = Visibility.Collapsed;
+        if (SelectedTemplate is not { } template) return;
+        var (ids, error) = _board.AddTemplate(template, Loc.T("board.templateBy"));
+        if (error is not null) ShowError(error);
+        if (ids.Count == 0) return;
+        GoalBox.Text = BoardTemplate.Goal(ids);
+        ShowInfo(Loc.F("board.templateLoaded", template.Name, string.Join(", ", ids)), false);
+    }
+
+    private void OnSaveTemplate(object sender, RoutedEventArgs e)
+    {
+        if (SaveTemplate is null || _board.Tasks.Count == 0) return;
+        var names = (Templates?.Invoke() ?? []).Select(t => t.Name).ToList();
+        var dialog = new RenameDialog((TemplateBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "", Loc.T("board.templateSaveTitle"), Loc.T("board.templateName"),
+            Loc.F("board.templateSaveHint", _board.Tasks.Count), Loc.T("board.verifySave"))
+        {
+            Owner = this,
+            Validate = name => name.Length > BoardTemplate.MaxNameChars ? Loc.F("board.tooLong", BoardTemplate.MaxNameChars)
+                : !names.Contains(name) && names.Count >= BoardTemplate.MaxTemplates ? Loc.F("board.templateFull", BoardTemplate.MaxTemplates)
+                : null,
+        };
+        if (dialog.ShowDialog() != true) return;
+        var template = BoardTemplate.From(dialog.Value, _board.Tasks);
+        SaveTemplate(template);
+        FillTemplates(template.Name);
+        ShowInfo(Loc.F("board.templateSaved", template.Name, template.Tasks.Count), false);
+    }
+
+    private void OnDeleteTemplate(object sender, RoutedEventArgs e)
+    {
+        if (SelectedTemplate is not { } template || DeleteTemplate is null) return;
+        if (!ConfirmDialog.Ask(this, Loc.T("board.templateDeleteTitle"), Loc.F("board.templateDeleteHeading", template.Name), Loc.T("board.templateDeleteBody"), Loc.T("board.templateDelete")))
+            return;
+        DeleteTemplate(template.Name);
+        FillTemplates(null);
     }
 
     private void OnChanged() => Dispatcher.BeginInvoke(Render);
@@ -129,6 +194,8 @@ public partial class BoardWindow : Window
         CleanButton.IsEnabled = t is { HasWorktree: true };
         MarkDoneButton.IsEnabled = t is { Status: BoardStatus.Blocked } or { Unconfirmed: true };
         MergeAllButton.IsEnabled = _board.Tasks.Any(BoardMerge.Mergeable);
+        ReportButton.IsEnabled = _board.Tasks.Count > 0;
+        TemplateSaveButton.IsEnabled = _board.Tasks.Count > 0;
     }
 
     private void OnGoTo(object sender, RoutedEventArgs e) { if (SelectedTask is { } t) GoTo?.Invoke(t); }
@@ -141,8 +208,10 @@ public partial class BoardWindow : Window
 
     private void OnMergeAll(object sender, RoutedEventArgs e) => MergeAll?.Invoke();
 
-    /// <summary>합치기 결과(또는 막힌 까닭)를 버튼 옆에 둔다.</summary>
-    public void ShowMergeInfo(string text, bool error)
+    private void OnReport(object sender, RoutedEventArgs e) => Report?.Invoke();
+
+    /// <summary>합치기 · 보고서 결과(또는 막힌 까닭)를 버튼 옆에 둔다.</summary>
+    public void ShowInfo(string text, bool error)
     {
         MergeInfoText.Text = text;
         MergeInfoText.Foreground = error ? new SolidColorBrush(Color.FromRgb(0xF4, 0x87, 0x71)) : (Brush)FindResource("SubtleTextBrush");

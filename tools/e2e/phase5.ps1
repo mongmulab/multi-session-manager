@@ -12,6 +12,7 @@
     [switch]$SkipVerify,
     [switch]$SkipOrder,
     [switch]$SkipMerge,
+    [switch]$SkipSets,
     [long]$TokenLimit = 0,  # 0 보다 크면 설정에 작업판 토큰 상한으로 넣고 I 를 돈다(다른 구간은 Skip 으로 끌 것)
     [switch]$ReuseConfig  # 앞에서 만든 시험 설정을 그대로 쓴다(복사에 10분쯤 걸린다)
 )
@@ -24,6 +25,7 @@
 #  G. 작업판 순서 · 예약: planner 가 앞선 일(after)이 있는 일 둘을 한꺼번에 new_session 으로 맡김 → 둘째는 예약(확인은 그때 한 번) → 첫째가 끝나면 앱이 묻지 않고 둘째를 첫째 브랜치에서 시작
 #  H. 끝난 일 합치기(G 뒤): 저장소 검증 명령을 두고 작업판 창 [끝난 일 합치기] → 확인 → 순서대로 main 에 합침 → 검증 통과 → 작업 트리 지우기 확인
 #  I. 작업판 토큰 상한(-TokenLimit): worker 에 오래 걸리는 일을 맡김 → 1분 검사에서 상한을 넘음 → 앱이 턴을 멈추고(Esc) 막힘
+#  J. 작업판 묶음 · 보고서: 설정에 둔 묶음을 판에 올림 → 목표 칸 → 나눠 맡기기 → 순서대로 worker 가 끝냄(새 일 없음) → [보고서] 파일 → [지금 판을 묶음으로]
 #  D. 작업판 · 나눠 맡기기: 작업판 창에서 planner 에 목표 → board_add · board_assign → worker 답 → 작업판에 끝남 · 결과 → planner 가 모아 보고
 # Claude 는 시험용 설정(acceptEdits, Haiku). Codex 는 사용자 설정 그대로라, 끝나면 시험이 만든 Codex 대화 · 신뢰 항목을 지운다.
 $ErrorActionPreference = "Stop"
@@ -60,6 +62,8 @@ Set-Content (Join-Path $race "README.md") "race demo" -Encoding utf8
 git -C $race add -A
 git -C $race -c user.name=e2e -c user.email=e2e@example.invalid commit -q -m init
 # E 를 위해 planner 폴더도 저장소로 둔다(작업판 작업 트리는 맡기는 세션의 저장소 옆에 생긴다).
+# 지난 실행의 H 가 main 에 합친 파일은 .git 을 지우면 추적 밖 파일로 남아 이번 합치기를 막는다.
+Remove-Item (Join-Path $plan "delta.txt") -ErrorAction SilentlyContinue
 git -C $plan init -q -b main
 git -C $plan config user.name e2e
 git -C $plan config user.email e2e@example.invalid
@@ -107,9 +111,14 @@ $chain = @{
 }
 @{
     Language = "ko"; WelcomeShown = $true; ShowUsage = $false; AgyPluginAsked = $true
-    Delegate = @{ SessionTool = $true; SessionToolConfirm = $true; SessionMaxPerHour = 10; BoardWorktrees = $true; BoardTokenLimit = $TokenLimit }
+    Delegate = @{
+        SessionTool = $true; SessionToolConfirm = $true; SessionMaxPerHour = 10; BoardWorktrees = $true; BoardTokenLimit = $TokenLimit
+        BoardTemplates = @(@{ Name = "e2e set"; Tasks = @(
+            @{ Title = "Compute 19 * 21 and answer with only the number"; Detail = ""; After = @() },
+            @{ Title = "Compute 13 * 17 and answer with only the number"; Detail = ""; After = @(0) }) })
+    }
     Chains = @($chain)
-} | ConvertTo-Json -Depth 6 | Set-Content $settingsFile -Encoding utf8
+} | ConvertTo-Json -Depth 10 | Set-Content $settingsFile -Encoding utf8
 
 # ── 판정 · 도구 ──
 $results = [System.Collections.Generic.List[object]]::new()
@@ -257,6 +266,55 @@ try {
             Check "토큰 상한: 창에 막힘 · 까닭" ($listText -match '막힘' -and $listText -match '토큰 상한') ($listText.Substring(0, [math]::Min(300, $listText.Length)))
             Save-MsmShot $app (Join-Path $OutDir "p5_i_tokens.png")
             try { $bw.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() } catch { }
+        }
+    }
+
+    # ── J. 작업판 묶음 · 보고서 ──
+    if (-not $SkipSets) {
+        AppMenu "작업판…"
+        $bw = WindowWith "GoalBox" 10
+        Check "묶음: 설정의 묶음이 목록에 보임" ($bw -and (WaitUntil { (AllText $bw) -match 'e2e set \(일 2개\)' -or ((ById $bw "TemplateBox").Current.IsEnabled -and (ById $bw "TemplateLoadButton").Current.IsEnabled) } 10)) ""
+        if ($bw) {
+            $before = if (Test-Path $boardFile) { @(Get-Content $boardFile -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_.Id }) } else { @() }
+            $box = ById $bw "WorktreeBox"
+            if ($box.Current.IsEnabled -and $box.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On') { Press $box; Start-Sleep -Milliseconds 500 }
+            Press (ById $bw "TemplateLoadButton"); Start-Sleep -Seconds 1
+            $setTasks = { @(Get-Content $boardFile -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ } | Where-Object { $_.Id -notin $before }) }
+            $loaded = & $setTasks
+            $goal = (ById $bw "GoalBox").GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
+            $chained = $loaded.Count -eq 2 -and @($loaded[1].After) -contains $loaded[0].Id
+            Check "묶음: 판에 두 일이 새 번호로, 순서(after)째로 올라감" $chained (($loaded | ForEach-Object { "$($_.Id) after=[$($_.After -join ',')] $($_.Title)" }) -join " // ")
+            Check "묶음: 목표 칸에 올린 일 번호" ($loaded.Count -eq 2 -and $goal -match $loaded[0].Id -and $goal -match $loaded[1].Id) $goal
+            Press (Buttons $bw "나눠 맡기기" | Select-Object -Last 1)
+            $done = WaitUntil { @(& $setTasks | Where-Object { $_.Status -eq 2 -and -not $_.Unconfirmed }).Count -ge 2 } 480 {
+                if ((Status "planner") -match '확인 필요') { Send "s0" @("wait:500", "key:Enter"); Start-Sleep -Seconds 2 }
+                if ((Status "worker") -match '확인 필요') { Send "s1" @("wait:500", "key:Enter"); Start-Sleep -Seconds 2 }
+                foreach ($w in Windows) { $b = Buttons $w "넣기"; if ($b.Count) { Press $b[0]; Start-Sleep -Seconds 1; break } }
+            }
+            $now = & $setTasks
+            $summary = ($now | ForEach-Object { "$($_.Id) $($_.Status) $($_.AssigneeTitle) [$($_.Result)]" }) -join " // "
+            Check "묶음: 올린 두 일이 끝남(399 · 221)" ($done -and "$summary" -match '399' -and "$summary" -match '221') $summary
+            Check "묶음: planner 가 새 일을 더하지 않음" ($now.Count -eq 2) $summary
+            $first = $now | Where-Object { $_.Id -eq $loaded[0].Id }; $second = $now | Where-Object { $_.Id -eq $loaded[1].Id }
+            Check "묶음: 앞선 일이 먼저 시작(순서)" ($first.StartedAt -and $second.StartedAt -and [datetimeoffset]$first.StartedAt -lt [datetimeoffset]$second.StartedAt) "$($first.StartedAt) / $($second.StartedAt)"
+            # 보고서
+            $reports = Join-Path $OutDir "reports"
+            $old = @(Get-ChildItem $reports -Filter "board-*.md" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+            Press (ById $bw "ReportButton"); Start-Sleep -Seconds 2
+            $new = @(Get-ChildItem $reports -Filter "board-*.md" -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notin $old })
+            $report = if ($new.Count) { Get-Content $new[-1].FullName -Raw -Encoding UTF8 } else { "" }
+            Check "보고서: 버튼으로 reports 에 저장, 두 일 · 결과 · 표" ($report -match '# 작업판 보고서' -and $report -match $loaded[0].Id -and $report -match $loaded[1].Id -and $report -match '399' -and $report -match '\| 번호 \|') "$($new.Count)개 $($report.Length)자"
+            $info = (ById $bw "MergeInfoText").Current.Name
+            Check "보고서: 창에 저장 경로" ($info -match '보고서를 저장' -and $info -match 'reports') $info
+            # 지금 판을 묶음으로
+            Press (ById $bw "TemplateSaveButton")
+            $named = WaitUntil { foreach ($w in Windows) { $n = ById $w "NameBox"; if ($n) { $n.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue("e2e copy"); Start-Sleep -Milliseconds 300; $b = Buttons $w "저장"; if ($b.Count) { Press $b[0]; return $true } } }; $false } 10
+            Start-Sleep -Seconds 1
+            $saved = (Get-Content $settingsFile -Raw -Encoding UTF8 | ConvertFrom-Json).Delegate.BoardTemplates | Where-Object { $_.Name -eq "e2e copy" }
+            Check "묶음: 지금 판을 이름 붙여 저장(설정 파일)" ($named -and $saved -and @($saved.Tasks).Count -ge 2) "$(@($saved.Tasks).Count)개"
+            Save-MsmShot $app (Join-Path $OutDir "p5_j_sets.png")
+            try { $bw.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() } catch { }
+            WaitUntil { (Status "planner") -match '입력 대기' -and (Status "worker") -match '입력 대기' } 120 { if ((Status "planner") -match '확인 필요') { Send "s0" @("wait:500", "key:Enter"); Start-Sleep -Seconds 2 } } | Out-Null
         }
     }
 
@@ -695,6 +753,8 @@ try {
                 Check "합치기: 두 일의 브랜치 · 폴더가 지워짐" (-not (Test-Path $first.Folder) -and -not (Test-Path $second.Folder) -and -not ($left -match [regex]::Escape($second.Branch))) ($left -join ",")
                 $info = (ById $bw "MergeInfoText").Current.Name
                 Check "합치기: 창에 결과 한 줄(합쳤습니다 · 검증 통과)" ($info -match '합쳤습니다' -and $info -match '검증 통과') $info
+                $auto = @(Get-ChildItem (Join-Path $OutDir "reports") -Filter "board-*.md" -ErrorAction SilentlyContinue | Where-Object { (Get-Content $_.FullName -Raw -Encoding UTF8) -match [regex]::Escape($second.Id) })
+                Check "보고서: 모두 끝남 때 저절로 남김" ($auto.Count -ge 1) "$($auto.Count)개"
                 Save-MsmShot $app (Join-Path $OutDir "p5_h_merge.png")
             }
             try { $bw.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() } catch { }

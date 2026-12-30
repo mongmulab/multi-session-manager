@@ -106,10 +106,24 @@ public static class BoardMerge
             var conflicts = GitCli.Run(root, "diff", "--name-only", "--diff-filter=U").Output
                 .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
             if (GitCli.Run(root, "rev-parse", "-q", "--verify", "MERGE_HEAD").Ok) GitCli.Run(root, "merge", "--abort");
-            steps.Add(conflicts.Count > 0 ? new Step(t, StepKind.Conflict, conflicts) : new Step(t, StepKind.Failed, [], r.FirstErrorLine));
+            steps.Add(conflicts.Count > 0 ? new Step(t, StepKind.Conflict, conflicts) : new Step(t, StepKind.Failed, [], FailedWhy(r)));
             break;
         }
         return new Outcome(root, @base, before, steps);
+    }
+
+    /// <summary>
+    /// 실패 까닭 한 줄. 추적하지 않는 파일 · 커밋하지 않은 변경이 막았으면 git 이 다음 줄들(탭으로 시작)에 적은 파일 이름을 붙인다.
+    /// </summary>
+    public static string FailedWhy(GitCli.Result r)
+    {
+        var text = r.Error.Length > 0 ? r.Error : r.Output;
+        var files = text.Replace("\r", "").Split('\n').Where(l => l.StartsWith('\t')).Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
+        if (files.Count == 0) return r.FirstErrorLine;
+        var list = string.Join(", ", files.Take(10)) + (files.Count > 10 ? $" (+{files.Count - 10})" : "");
+        return text.Contains("untracked working tree files", StringComparison.Ordinal)
+            ? Localization.Loc.F("board.mergeUntracked", list)
+            : r.FirstErrorLine + " " + list;
     }
 
     /// <summary>합치기 전 커밋으로 되돌린다. 브랜치가 그대로일 때만(사람이 그새 바꿨으면 손대지 않는다). 실패하면 그 까닭.</summary>

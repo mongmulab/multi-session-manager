@@ -194,4 +194,23 @@ public sealed class BoardMergeTests : TempDirTest
         Assert.True(BoardMerge.Mergeable(t));
         Assert.Null(TaskBoard.MergeText(t));
     }
+
+    [Fact]
+    public void An_untracked_file_in_the_way_is_named()
+    {
+        InitRepo();
+        var t = Worktree("1");
+        Commit(t.Folder!, "delta.txt", "delta\n");
+        File.WriteAllText(Path.Combine(Repo, "delta.txt"), "old\n");
+        var (error, @base, before) = BoardMerge.Check(Repo);
+        Assert.Null(error);
+
+        var outcome = BoardMerge.Run(Repo, @base, before, [t], x => x.Id);
+
+        Assert.Equal(BoardMerge.StepKind.Failed, outcome.Stopped!.Kind);
+        Assert.Contains("delta.txt", outcome.Stopped.Error);
+        Assert.Contains("추적하지 않는", outcome.Stopped.Error);
+        Assert.Equal(before, Head());
+        Assert.Equal("old\n", File.ReadAllText(Path.Combine(Repo, "delta.txt")));
+    }
 }

@@ -200,6 +200,23 @@ public partial class MainWindow
         _boardWindow.Diff += BoardDiff;
         _boardWindow.Merge += BoardCopyMerge;
         _boardWindow.MergeAll += () => _ = BoardMergeAllAsync();
+        _boardWindow.Report += BoardReportNow;
+        _boardWindow.Templates = () => App.Settings.Delegate.BoardTemplates;
+        _boardWindow.SaveTemplate = template =>
+        {
+            var list = App.Settings.Delegate.BoardTemplates;
+            list.RemoveAll(t => t.Name == template.Name);
+            list.Add(template);
+            App.Settings.Delegate.BoardTemplates = Delegation.BoardTemplate.Normalize(list);
+            SaveSettings();
+            AppLog.Info($"작업판 묶음 저장 '{template.Name}' 일 {template.Tasks.Count}개");
+        };
+        _boardWindow.DeleteTemplate = name =>
+        {
+            App.Settings.Delegate.BoardTemplates.RemoveAll(t => t.Name == name);
+            SaveSettings();
+            AppLog.Info($"작업판 묶음 지움 '{name}'");
+        };
         _boardWindow.Clean += t => _ = BoardRemoveWorktreeAsync(t);
         _boardWindow.LoadVerify = async s =>
         {

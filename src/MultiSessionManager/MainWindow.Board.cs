@@ -126,12 +126,35 @@ public partial class MainWindow
     private void OnBoardEvent(BoardEvent e)
     {
         AppLog.Info($"작업판 알림 {e.Kind} {e.Task.Id}");
+        // 열린 일이 다 끝나면 보고서를 남긴다(클립보드는 건드리지 않는다).
+        if (e.Kind == BoardEventKind.AllDone && SaveBoardReport(clipboard: false) is { } report) SetStatus(Loc.F("board.reportAuto", report));
         var slack = App.Settings.Slack;
         if (_slack is { State: Messaging.SlackState.Connected } && slack.NotifyBoard && (slack.WhenLooking || !IsLooking))
             _ = SendSlackAsync(Messaging.SlackBoard.Post(e, slack.Buttons && slack.AllowInput), null);
         if (_tray is not null && App.Settings.Notify && !IsLooking && e.Kind is BoardEventKind.Blocked or BoardEventKind.AllDone)
             _tray.Notify(Loc.T("board.title"), Messaging.SlackBoard.Line(e), e);
     }
+
+    /// <summary>작업판 결과 보고서를 쓴다. 손으로 누르면 클립보드에도 넣는다. 쓴 파일 경로.</summary>
+    private string? SaveBoardReport(bool clipboard)
+    {
+        if (_taskBoard is not { Tasks.Count: > 0 } board) return null;
+        var now = DateTimeOffset.Now;
+        var text = BoardReport.Build(board.Tasks, now);
+        var path = BoardReport.Save(BoardReport.Folder(board.FilePath ?? TaskBoard.DefaultFile()), text, now);
+        AppLog.Info($"작업판 보고서 {(path ?? "쓰지 못함")} {text.Length}자");
+        if (!clipboard) return path;
+        var copied = true;
+        try { Clipboard.SetText(text); }
+        catch (System.Runtime.InteropServices.ExternalException) { copied = false; }
+        var info = path is null ? Loc.T(copied ? "board.reportCopiedOnly" : "board.reportFailed")
+            : Loc.F(copied ? "board.reportSaved" : "board.reportSavedNoClip", path);
+        SetStatus(info);
+        _boardWindow?.ShowInfo(info, path is null && !copied);
+        return path;
+    }
+
+    private void BoardReportNow() => SaveBoardReport(clipboard: true);
 
     private static string FreeWorktreeName(string root, string name)
     {

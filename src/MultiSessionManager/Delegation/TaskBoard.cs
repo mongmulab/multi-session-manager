@@ -273,6 +273,9 @@ public sealed class TaskBoard
 
     public IReadOnlyList<BoardTask> Tasks => _tasks;
 
+    /// <summary>판을 저장하는 파일(시험에서는 null).</summary>
+    public string? FilePath => _file;
+
     public int Open => _tasks.Count(t => t.Status is BoardStatus.Todo or BoardStatus.Doing);
 
     public async Task<(string Text, bool IsError)> HandleAsync(Session from, string tool, JsonObject arguments, SessionRelay.Confirm confirm)
@@ -331,6 +334,23 @@ public sealed class TaskBoard
     /// <summary>합친 사실 또는 합치다 막힌 까닭 한 줄. 없으면 null.</summary>
     public static string? MergeText(BoardTask t) =>
         t.MergedInto is { } into ? Loc.F("board.mergedLine", into) : t.MergeNote is { } note ? Loc.F("board.mergeNoteLine", note) : null;
+
+    /// <summary>묶음을 판에 새 번호로 올린다(순서는 새 번호로 이어 준다). 올린 번호들과, 다 못 올렸으면 그 까닭.</summary>
+    public (IReadOnlyList<string> Ids, string? Error) AddTemplate(BoardTemplate template, string by)
+    {
+        if (template.Tasks.Count == 0) return ([], Loc.T("board.templateEmpty"));
+        if (_tasks.Count + template.Tasks.Count > MaxTasks) return ([], Loc.F("board.full", MaxTasks));
+        var ids = new List<string>();
+        foreach (var t in template.Tasks)
+        {
+            var after = string.Join(",", t.After.Where(a => a >= 0 && a < ids.Count).Select(a => ids[a]));
+            var (text, error) = Add(by, t.Title, t.Detail, t.Verify ?? "", after);
+            if (error) return (ids, text);
+            ids.Add(_tasks[^1].Id);
+        }
+        AppLog.Info($"작업판 묶음 올림 '{template.Name}' {string.Join(",", ids)}");
+        return (ids, null);
+    }
 
     /// <summary>아직 끝남이 아닌 앞선 일.</summary>
     public IReadOnlyList<BoardTask> Pending(BoardTask task) =>

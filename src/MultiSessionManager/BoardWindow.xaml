@@ -34,6 +34,21 @@
                     <Button x:Name="VerifySaveButton" Grid.Column="2" Content="{l:T board.verifySave}" Padding="10,2" Margin="8,0,0,0" Click="OnSaveVerify" />
                 </Grid>
                 <TextBlock x:Name="VerifyInfo" Text="{l:T board.verifyHint}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,0" />
+                <!-- 묶음: 자주 쓰는 일 묶음을 저장해 두고 판에 다시 올린다. -->
+                <Grid Margin="0,6,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="TemplateLabel" Text="{l:T board.templates}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                    <ComboBox x:Name="TemplateBox" Grid.Column="1" AutomationProperties.LabeledBy="{Binding ElementName=TemplateLabel}" />
+                    <Button x:Name="TemplateLoadButton" Grid.Column="2" Content="{l:T board.templateLoad}" Padding="10,2" Margin="8,0,0,0" Click="OnLoadTemplate" ToolTip="{l:T board.templateLoadTip}" />
+                    <Button x:Name="TemplateSaveButton" Grid.Column="3" Content="{l:T board.templateSave}" Padding="10,2" Margin="8,0,0,0" Click="OnSaveTemplate" ToolTip="{l:T board.templateSaveTip}" />
+                    <Button x:Name="TemplateDeleteButton" Grid.Column="4" Content="{l:T board.templateDelete}" Padding="10,2" Margin="8,0,0,0" Click="OnDeleteTemplate" />
+                </Grid>
                 <TextBox x:Name="GoalBox" Margin="0,6,0,0" Height="70" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
                          AutomationProperties.Name="{l:T board.goal}" />
                 <CheckBox x:Name="WorktreeBox" Content="{l:T board.splitWorktrees}" Margin="0,6,0,0" Foreground="{StaticResource TextBrush}" />
@@ -59,6 +74,7 @@
         <!-- 끝난 일 합치기: 끝난 일의 작업 트리 브랜치를 저장소 브랜치에 순서대로 합친다. 결과 한 줄을 옆에 둔다. -->
         <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
             <Button x:Name="MergeAllButton" DockPanel.Dock="Left" Content="{l:T board.mergeAll}" Padding="10,4" Click="OnMergeAll" ToolTip="{l:T board.mergeAllTip}" VerticalAlignment="Top" />
+            <Button x:Name="ReportButton" DockPanel.Dock="Left" Content="{l:T board.report}" Padding="10,4" Margin="8,0,0,0" Click="OnReport" ToolTip="{l:T board.reportTip}" VerticalAlignment="Top" />
             <TextBlock x:Name="MergeInfoText" Margin="10,0,0,0" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center" Visibility="Collapsed" />
         </DockPanel>
 

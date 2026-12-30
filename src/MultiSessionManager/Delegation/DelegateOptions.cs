@@ -121,6 +121,9 @@ public sealed class DelegateOptions
     /// <summary>저장소마다 기본 검증 명령. 경로는 원본 저장소의 맨 위 폴더.</summary>
     public List<BoardVerifyRepo> BoardVerify { get; set; } = [];
 
+    /// <summary>작업판 묶음(작업판 창에서 저장 · 불러오기).</summary>
+    public List<BoardTemplate> BoardTemplates { get; set; } = [];
+
     /// <summary>이 저장소(맨 위 폴더)의 기본 검증 명령. 없으면 null.</summary>
     public string? VerifyCommandFor(string root) =>
         BoardVerify.FirstOrDefault(v => SamePath(v.Path, root))?.Command is { Length: > 0 } c ? c : null;
@@ -163,6 +166,7 @@ public sealed class DelegateOptions
         BoardVerifyTimeoutMinutes = Math.Clamp(BoardVerifyTimeoutMinutes, 1, 60);
         BoardTokenLimit = Math.Clamp(BoardTokenLimit, 0, BoardTokenLimitMax);
         BoardVerify ??= [];
+        BoardTemplates = BoardTemplate.Normalize(BoardTemplates);
         BoardVerify.RemoveAll(v => string.IsNullOrWhiteSpace(v.Path) || string.IsNullOrWhiteSpace(v.Command));
         ExtraInstructions ??= "";
         Repos ??= [];

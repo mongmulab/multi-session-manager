@@ -1028,4 +1028,76 @@ public sealed class TaskBoardTests
         Assert.Contains(id, again);
         Assert.True((await rig.Board.RetryAsync("t-none", "slack")).IsError);
     }
+
+    // ── 작업판 묶음 ──
+
+    [Fact]
+    public async Task A_set_saves_the_board_and_puts_it_back_with_new_ids_and_order()
+    {
+        var rig = new Rig();
+        var a = await rig.AddTask("build");
+        rig.Board.Add("planner", "test", "run all", "dotnet test", a);
+        var b = rig.Board.Tasks[^1].Id;
+        rig.Board.Add("planner", "docs", "", "", $"{a},{b}");
+        rig.Board.Get(a)!.Status = BoardStatus.Done;
+        rig.Board.Get(a)!.Result = "built";
+
+        var set = BoardTemplate.From("release", rig.Board.Tasks);
+        Assert.Equal(["build", "test", "docs"], set.Tasks.Select(t => t.Title));
+        Assert.Equal([0], set.Tasks[1].After);
+        Assert.Equal([0, 1], set.Tasks[2].After);
+        Assert.Equal("dotnet test", set.Tasks[1].Verify);
+        Assert.Equal("release (일 3개)", set.Label);
+
+        // 설정 파일을 거쳐도 같다.
+        var json = System.Text.Json.JsonSerializer.Serialize(new List<BoardTemplate> { set });
+        var back = BoardTemplate.Normalize(System.Text.Json.JsonSerializer.Deserialize<List<BoardTemplate>>(json));
+        Assert.Equal([0, 1], back.Single().Tasks[2].After);
+
+        rig.Board.Clear();
+        var (ids, error) = rig.Board.AddTemplate(back.Single(), "set");
+        Assert.Null(error);
+        Assert.Equal(3, ids.Count);
+        Assert.Equal(3, rig.Board.Tasks.Count);
+        Assert.All(rig.Board.Tasks, t => Assert.Equal(BoardStatus.Todo, t.Status));
+        Assert.Null(rig.Board.Get(ids[0])!.Result);
+        Assert.Equal([ids[0]], rig.Board.Get(ids[1])!.After);
+        Assert.Equal([ids[0], ids[1]], rig.Board.Get(ids[2])!.After);
+        Assert.Equal("dotnet test", rig.Board.Get(ids[1])!.Verify);
+        Assert.Contains(ids[2], BoardTemplate.Goal(ids));
+        Assert.Contains("board_add 로 더하지", BoardTemplate.Goal(ids));
+    }
+
+    [Fact]
+    public void Set_order_only_points_backwards_and_bad_sets_are_dropped()
+    {
+        var sets = BoardTemplate.Normalize(
+        [
+            new() { Name = " ok ", Tasks = [new() { Title = "a", After = [0, 1, -1] }, new() { Title = "b", After = [0, 0, 1, 5] }, new() { Title = " " }] },
+            new() { Name = "ok", Tasks = [new() { Title = "dup" }] },
+            new() { Name = "", Tasks = [new() { Title = "x" }] },
+            new() { Name = new string('n', BoardTemplate.MaxNameChars + 1), Tasks = [new() { Title = "x" }] },
+            new() { Name = "empty", Tasks = [] },
+            new() { Name = "long", Tasks = [new() { Title = "x", Verify = new string('v', TaskBoard.MaxVerifyChars + 1) }] },
+        ]);
+        Assert.Equal(["ok", "long"], sets.Select(s => s.Name));
+        Assert.Equal(2, sets[0].Tasks.Count);
+        Assert.Empty(sets[0].Tasks[0].After);
+        Assert.Equal([0], sets[0].Tasks[1].After);
+        Assert.Null(sets[1].Tasks[0].Verify);
+        Assert.Equal(BoardTemplate.MaxTemplates, BoardTemplate.Normalize(Enumerable.Range(0, 30).Select(i => new BoardTemplate { Name = "s" + i, Tasks = [new() { Title = "x" }] })).Count);
+    }
+
+    [Fact]
+    public async Task A_set_that_does_not_fit_is_not_put_on_the_board()
+    {
+        var rig = new Rig();
+        for (var i = 0; i < TaskBoard.MaxTasks - 1; i++) rig.Board.Add("p", "t" + i, "");
+        var (ids, error) = rig.Board.AddTemplate(new BoardTemplate { Name = "two", Tasks = [new() { Title = "a" }, new() { Title = "b" }] }, "set");
+        Assert.Empty(ids);
+        Assert.NotNull(error);
+        Assert.Equal(TaskBoard.MaxTasks - 1, rig.Board.Tasks.Count);
+        Assert.NotNull(rig.Board.AddTemplate(new BoardTemplate { Name = "none" }, "set").Error);
+        await Task.CompletedTask;
+    }
 }
