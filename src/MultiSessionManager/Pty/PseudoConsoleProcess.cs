@@ -55,14 +55,14 @@ public sealed class PseudoConsoleProcess : IDisposable
     public static PseudoConsoleProcess Start(PtyStartInfo info, ProcessJob? job = null, Action<string>? output = null, Action<int>? exited = null)
     {
         if (!CreatePipe(out var ptyInputRead, out var inputWrite, IntPtr.Zero, 0))
-            throw Fail("CreatePipe(input) 실패");
+            throw Fail("CreatePipe(input) failed");
         if (!CreatePipe(out var outputRead, out var ptyOutputWrite, IntPtr.Zero, 0))
-            throw Fail("CreatePipe(output) 실패");
+            throw Fail("CreatePipe(output) failed");
 
         var size = new COORD { X = (short)Math.Max(info.Columns, 2), Y = (short)Math.Max(info.Rows, 2) };
         var hr = CreatePseudoConsole(size, ptyInputRead, ptyOutputWrite, 0, out var hpc);
         if (hr != 0)
-            throw new Win32Exception(hr, $"CreatePseudoConsole 실패 ({new Win32Exception(hr).Message})");
+            throw new Win32Exception(hr, $"CreatePseudoConsole failed ({new Win32Exception(hr).Message})");
 
         IntPtr attrList = IntPtr.Zero;
         IntPtr envBlock = IntPtr.Zero;
@@ -72,9 +72,9 @@ public sealed class PseudoConsoleProcess : IDisposable
             InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref attrSize);
             attrList = Marshal.AllocHGlobal(attrSize);
             if (!InitializeProcThreadAttributeList(attrList, 1, 0, ref attrSize))
-                throw Fail("InitializeProcThreadAttributeList 실패");
+                throw Fail("InitializeProcThreadAttributeList failed");
             if (!UpdateProcThreadAttribute(attrList, 0, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, hpc, (IntPtr)IntPtr.Size, IntPtr.Zero, IntPtr.Zero))
-                throw Fail("UpdateProcThreadAttribute 실패");
+                throw Fail("UpdateProcThreadAttribute failed");
 
             var si = new STARTUPINFOEX();
             si.StartupInfo.cb = Marshal.SizeOf<STARTUPINFOEX>();
@@ -88,7 +88,7 @@ public sealed class PseudoConsoleProcess : IDisposable
 
             var flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED;
             if (!CreateProcessW(null, cmd, IntPtr.Zero, IntPtr.Zero, false, flags, envBlock, info.WorkingDirectory, ref si, out var pi))
-                throw Fail($"실행하지 못했습니다: {info.ApplicationPath} · 폴더 {info.WorkingDirectory}");
+                throw Fail(Localization.Loc.F("pty.launchFailed", info.ApplicationPath, info.WorkingDirectory));
 
             try
             {

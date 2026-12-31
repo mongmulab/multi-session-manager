@@ -6,9 +6,19 @@ Run several Claude Code, Codex or Antigravity CLI (agy) sessions and you quickly
 This app gathers them into one window with a session list. Each session has a name and a folder,
 and it continues **the same conversation** after you close and reopen the app.
 
-![Four sessions in a 2 x 2 layout, with the two-line session list on the left and tab-style pane headers with restart and stop buttons](docs/images/main_status.png)
+![Four Claude Code sessions in a 2 x 2 layout: one needs approval to create a file, one is working, one finished and shows New result, one is idle. The session list on the left shows the same status for each](docs/images/main_status_en.png)
 
 > Windows 10 1809 or later only.
+
+## Three things it is for
+
+- **Compare run**: give the same instruction to Claude Code, Codex and agy, each in its own git worktree. When they finish, compare the changes and pick one. The app copies the merge command; it never commits or merges for you
+- **Status at a glance**: each session shows Working, Waiting for input or Needs approval, so you see which terminal needs you. This works for Claude Code and Codex; agy shows Working and Waiting with the agy plugin on, but not Needs approval
+- **Same conversation after a restart**: close the app, open it again, and each session continues its own conversation (Codex and agy after their first prompt)
+
+To try it, get the zip from [Releases](https://github.com/mongmulab/multi-session-manager/releases), extract it and run `MultiSessionManager.exe`. The app is not code-signed, so SmartScreen will warn you the first time; see [Install and run](#install-and-run). Questions and problems go to [Issues](https://github.com/mongmulab/multi-session-manager/issues).
+
+Everything else (task board, reviews by another CLI, session hand-offs, Slack, Obsidian vault) is listed below.
 
 ## Features
 

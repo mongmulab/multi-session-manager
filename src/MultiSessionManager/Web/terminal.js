@@ -12,9 +12,9 @@
   // 화면 글자. 언어는 호스트가 주소(?lang=)로 알려 준다. 앱 쪽 표는 Localization/Strings.cs 에 있다.
   const TEXT = {
     ko: { emptyPane: '왼쪽 목록에서 세션을 고르면 이 칸에 열립니다.', emptyPage: '왼쪽에서 세션을 만들거나 고르세요.',
-          restart: '다시 시작', stop: '멈추기', more: '더 보기' },
+          restart: '다시 시작', stop: '멈추기', more: '더 보기', newResult: '새 결과' },
     en: { emptyPane: 'Pick a session from the list to open it in this pane.', emptyPage: 'Create or pick a session on the left.',
-          restart: 'Restart', stop: 'Stop', more: 'More' },
+          restart: 'Restart', stop: 'Stop', more: 'More', newResult: 'New result' },
   };
   const lang = new URLSearchParams(location.search).get('lang') === 'en' ? 'en' : 'ko';
   const text = (key) => TEXT[lang][key];
@@ -24,6 +24,8 @@
   const panesEl = document.getElementById('panes');
   const emptyEl = document.getElementById('empty');
   emptyEl.textContent = text('emptyPage');
+  // CSS 의 '새 결과' 표시도 언어를 따른다.
+  document.documentElement.style.setProperty('--new-result', JSON.stringify(text('newResult')));
   const gutterV = document.createElement('div');
   gutterV.className = 'gutter gutter-v';
   const gutterH = document.createElement('div');

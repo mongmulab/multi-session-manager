@@ -17,18 +17,18 @@ public sealed class ProcessJob : IDisposable
     {
         _handle = CreateJobObjectW(IntPtr.Zero, null);
         if (_handle.IsInvalid)
-            throw new Win32Exception(Marshal.GetLastWin32Error(), "CreateJobObject 실패");
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "CreateJobObject failed");
 
         var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
         info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
         if (!SetInformationJobObject(_handle, JobObjectExtendedLimitInformation, ref info, Marshal.SizeOf(info)))
-            throw new Win32Exception(Marshal.GetLastWin32Error(), "SetInformationJobObject 실패");
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "SetInformationJobObject failed");
     }
 
     internal void Assign(IntPtr processHandle)
     {
         if (!AssignProcessToJobObject(_handle, processHandle))
-            throw new Win32Exception(Marshal.GetLastWin32Error(), "AssignProcessToJobObject 실패");
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "AssignProcessToJobObject failed");
     }
 
     /// <summary>지금 Job 안에서 돌고 있는 프로세스 수(자손 포함).</summary>
