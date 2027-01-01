@@ -795,7 +795,8 @@ finally {
         }
     }
     if ($null -ne $codexBefore -and (Test-Path $codexConfig)) {
-        python (Join-Path $PSScriptRoot "untrust_codex.py") $codexConfig "race-worktrees"
+        # Codex 는 작업 트리를 원본 저장소(race) 이름으로 적기도 한다. 둘 다 뺀다.
+        python (Join-Path $PSScriptRoot "untrust_codex.py") $codexConfig "msm-demo\race"
     }
 }
 
