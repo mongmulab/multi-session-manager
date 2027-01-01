@@ -418,6 +418,8 @@ try {
         if (-not $dlg) { throw "비교 실행 창이 열리지 않았습니다" }
         (ById $dlg "TaskBox").GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue("Create a file named hello.txt containing the single line: hello. Change nothing else.")
         (ById $dlg "NameBox").GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($contestName)
+        # 검증 명령: hello.txt 가 있어야 통과한다. 출력에 폴더 이름이 나와 어느 작업 트리에서 돌았는지도 본다.
+        (ById $dlg "VerifyBox").GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue("cd && findstr hello hello.txt")
         $boxes = @($dlg.FindAll($Tree::Descendants, (Cond $UIA::ControlTypeProperty ([System.Windows.Automation.ControlType]::CheckBox))))
         foreach ($b in $boxes) {
             $want = $b.Current.Name -match 'Claude|Codex'
@@ -458,7 +460,18 @@ try {
         $c1 = Join-Path $raceTrees "$contestName-claude\hello.txt"; $c2 = Join-Path $raceTrees "$contestName-codex\hello.txt"
         Check "비교 실행: 둘 다 끝남(상태줄 비교 2/2)" $ok ("상태줄 '$(BarButton "ContestStatus")' · 판: " + (AllText $board))
         Check "비교 실행: 각 작업 트리에 hello.txt" ((Test-Path $c1) -and (Test-Path $c2)) "Claude $(Test-Path $c1) · Codex $(Test-Path $c2) · Codex 프롬프트 응답 $($answered.Count)번"
+        $ok = WaitUntil { ([regex]::Matches((AllText (WindowWith "ReviewButton")), '검증 통과')).Count -eq 2 } 60
+        $boardText = AllText (WindowWith "ReviewButton")
+        Check "비교 실행: 끝나면 저절로 검증 · 둘 다 통과" $ok $boardText
+        Check "비교 실행: 줄 수 · 토큰 표시" (([regex]::Matches($boardText, '\+1 -0')).Count -eq 2 -and ([regex]::Matches($boardText, '토큰 입력')).Count -eq 2) ""
         Save-MsmShot $app (Join-Path $OutDir "p5_c1_done.png")
+        # 판에서 명령을 바꿔 다시 검증: Codex 작업 트리에서만 실패하게 한다.
+        $bw = WindowWith "ReviewButton"
+        (ById $bw "VerifyBox").GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue("cd | findstr claude || exit 3")
+        Press (ById $bw "VerifyButton")
+        $ok = WaitUntil { $t = AllText (WindowWith "ReviewButton"); $t -match '검증 실패\(종료 코드 3\)' -and ([regex]::Matches($t, '검증 통과')).Count -eq 1 } 60
+        Check "비교 실행: 판에서 다시 검증 · Codex 만 실패(종료 코드 3)" $ok (AllText (WindowWith "ReviewButton"))
+        $board = WindowWith "ReviewButton"
         Set-Content (Join-Path $OutDir "p5_c_codex.txt") (Text $codexId) -Encoding utf8
         Set-Content (Join-Path $OutDir "p5_c_claude.txt") (Text $claudeId) -Encoding utf8
         Check "비교 실행: 참가자 확인 질문 기록" $true ("Codex: " + ($script:codexPrompts -join " || ") + " · Claude($($script:claudeAsks)): " + ($script:claudePrompts -join " || "))

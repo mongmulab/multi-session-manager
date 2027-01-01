@@ -12,6 +12,23 @@ public partial class MainWindow
 {
     private Contest? _contest;
     private ContestBoard? _board;
+    private ContestChecker? _contestChecker;
+
+    private ContestChecker ContestChecks
+    {
+        get
+        {
+            if (_contestChecker is not null) return _contestChecker;
+            _contestChecker = new ContestChecker((folder, command, ct) =>
+                VerifyRunner.RunAsync(folder, command, TimeSpan.FromMinutes(App.Settings.Delegate.BoardVerifyTimeoutMinutes), ct));
+            _contestChecker.Changed += c =>
+            {
+                if (c.CheckResult is { } r) AppLog.Info($"비교 실행 검증 {c.Kind} {(r.Passed ? "통과" : r.TimedOut ? "시간 초과" : "실패 " + r.ExitCode)}");
+                _board?.Refresh();
+            };
+            return _contestChecker;
+        }
+    }
 
     private void OnContest(object? sender, RoutedEventArgs? e) => _ = StartContestAsync();
 
@@ -37,9 +54,13 @@ public partial class MainWindow
         // 작업 트리는 저장소 맨 위에서 만든다(worktree 세션에서 열었으면 원본 저장소로).
         root = Git.GitDiff.MainRepository(root) ?? root;
         var dialog = new ContestDialog(root, _router.Kinds.ToList(), Contest.SuggestName(DateTime.Now),
-            kind => UsageLimitFor(kind) is { } l ? Usage.UsageGuard.Note(l, DateTimeOffset.Now) : null) { Owner = this };
+            kind => UsageLimitFor(kind) is { } l ? Usage.UsageGuard.Note(l, DateTimeOffset.Now) : null,
+            App.Settings.Delegate.VerifyCommandFor(root)) { Owner = this };
         if (dialog.ShowDialog() != true) return;
-        var contest = new Contest { Name = dialog.ContestName, Task = dialog.Task, Root = root };
+        var contest = new Contest { Name = dialog.ContestName, Task = dialog.Task, Root = root, VerifyCommand = dialog.VerifyCommand };
+        // 지난 비교 실행의 검증이 아직 돌고 있으면 멈춘다.
+        if (_contest is { } previous)
+            foreach (var old in previous.Contestants) await ContestChecks.StopAsync(old);
         var kinds = dialog.Kinds;
         SetStatus(Loc.T("worktree.creating"));
         foreach (var kind in kinds)
@@ -54,7 +75,7 @@ public partial class MainWindow
                 break;
             }
             var session = AddSession(created.Path, $"{Path.GetFileName(root)} · {contest.Name} · {AgentRouter.DisplayName(kind)}", kind,
-                initialPrompt: Contest.Prompt(contest.Task, kinds.Count));
+                initialPrompt: Contest.Prompt(contest.Task, kinds.Count, contest.VerifyCommand));
             contest.Contestants.Add(new Contestant { Kind = kind, SessionId = session.Id, Folder = created.Path, Branch = created.Branch });
         }
         _contest = contest;
@@ -88,6 +109,7 @@ public partial class MainWindow
         board.ShowDiff += c => { if (Find(c.SessionId) is { } s) ShowDiffFor(s); };
         board.Pick += c => PickContestant(c);
         board.CrossReview += () => _ = CrossReviewAsync();
+        board.Verify += command => _ = VerifyContestAsync(command);
         board.Cleanup += () => _ = CleanupContestAsync();
         board.Closed += (_, _) => { if (_board == board) _board = null; };
         _board = board;
@@ -115,6 +137,7 @@ public partial class MainWindow
         foreach (var c in leftovers)
         {
             if (Find(c.SessionId) is { } open) RemoveSession(open);
+            await ContestChecks.StopAsync(c);
             var error = await Task.Run(() => Git.GitWorktree.Remove(contest.Root, c.Folder, c.Branch));
             if (error is null) c.Removed = true;
             else
@@ -137,21 +160,73 @@ public partial class MainWindow
     {
         if (_contest is not { } contest || !contest.OnActivity(session.Id, session.Activity, DateTimeOffset.Now)) return;
         ContestChanged(contest);
+        if (contest.For(session.Id) is { Finished: true } c) _ = SettleContestantAsync(contest, c, session);
     }
 
     private void ContestGone(Session session)
     {
-        if (_contest is { } contest && contest.OnGone(session.Id, DateTimeOffset.Now)) ContestChanged(contest);
+        if (_contest is { } contest && contest.OnGone(session.Id, DateTimeOffset.Now))
+        {
+            ContestChanged(contest);
+            AnnounceContest(contest);
+        }
+    }
+
+    /// <summary>참가자가 끝났다: 바뀐 줄과 토큰을 세고, 검증 명령이 있으면 돌린 뒤 모두 끝났는지 본다.</summary>
+    private async Task SettleContestantAsync(Contest contest, Contestant c, Session session)
+    {
+        _settling.Add(c);
+        try
+        {
+            // 검증이 만드는 파일이 섞이지 않게 줄 수를 먼저 센다.
+            if (session is { RepoRoot: { } root, Baseline: { } baseline })
+                c.Lines = await Task.Run(() => Git.GitDiff.LineCounts(root, baseline));
+            // CLI 는 턴 끝을 알린 뒤에 마지막 기록을 쓰기도 한다.
+            await Task.Delay(TimeSpan.FromSeconds(2));
+            var to = DateTimeOffset.Now;
+            c.Tokens = await Task.Run(() => _router.Tokens(session.Record, contest.StartedAt, to));
+            _board?.Refresh();
+            if (contest.PickedSessionId is null) await ContestChecks.CheckAsync(c, contest.VerifyCommand);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            AppLog.Info($"비교 실행 결과 세기 실패 {contest.Id} {c.Kind}: {ex.Message}");
+        }
+        finally
+        {
+            _settling.Remove(c);
+        }
+        _board?.Refresh();
+        AnnounceContest(contest);
+    }
+
+    private readonly HashSet<Contestant> _settling = [];
+
+    /// <summary>판의 [검증]: 끝난 참가자를 고친 명령으로 다시 검증한다. 아직 일하는 참가자도 끝나면 이 명령으로 검증한다.</summary>
+    private async Task VerifyContestAsync(string command)
+    {
+        if (_contest is not { } contest) return;
+        contest.VerifyCommand = command;
+        await Task.WhenAll(contest.Contestants.Where(Contest.CanCheck).Select(c => ContestChecks.CheckAsync(c, command)).ToList());
+        if (contest.CheckSummary() is { Length: > 0 } checks) SetStatus(Loc.F("contest.summaryChecks", checks));
     }
 
     private void ContestChanged(Contest contest)
     {
         _board?.Refresh();
         UpdateContestStatus();
-        if (!contest.AllFinished || contest.PickedSessionId is not null) return;
-        AppLog.Info($"비교 실행 모두 끝남 {contest.Id} " + string.Join(",", contest.Contestants.Select(c => $"{c.Kind}:{c.State}")));
-        SetStatus(Loc.F("contest.allDone", contest.Name));
-        if (!IsLooking) _tray?.Notify(Loc.T("contest.title"), Loc.F("contest.allDone", contest.Name), null);
+    }
+
+    /// <summary>모두 끝나고 검증까지 마쳤으면 한 번 알린다.</summary>
+    private void AnnounceContest(Contest contest)
+    {
+        if (contest.Announced || contest != _contest || !contest.AllFinished || contest.PickedSessionId is not null
+            || contest.Contestants.Any(_settling.Contains)) return;
+        contest.Announced = true;
+        AppLog.Info($"비교 실행 모두 끝남 {contest.Id} " + string.Join(",", contest.Contestants.Select(c => $"{c.Kind}:{c.State}:{c.Check}")));
+        var text = Loc.F("contest.allDone", contest.Name) + (contest.CheckSummary() is { Length: > 0 } checks ? ". " + Loc.F("contest.summaryChecks", checks) : "");
+        SetStatus(text);
+        if (!IsLooking) _tray?.Notify(Loc.T("contest.title"), text, null);
     }
 
     private void UpdateContestStatus()
@@ -241,6 +316,7 @@ public partial class MainWindow
             return;
         foreach (var s in others) RemoveSession(s);
         contest.PickedSessionId = picked.SessionId;
+        foreach (var c in contest.Contestants.Where(c => c != picked)) _ = ContestChecks.StopAsync(c);
         try
         {
             Clipboard.SetText(command);

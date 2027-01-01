@@ -74,6 +74,91 @@ public sealed class ContestTests : TempDirTest
     }
 
     [Fact]
+    public void Elapsed_counts_from_the_first_work_and_the_line_shows_only_what_is_known()
+    {
+        var c = Race("codex").Contestants[0];
+        Assert.Equal("", Contest.NumbersText(c));
+        var race = Race("claude", "codex");
+        var t0 = DateTimeOffset.Now;
+        race.OnActivity("s-claude", AgentActivity.Working, t0);
+        race.OnActivity("s-claude", AgentActivity.Working, t0.AddSeconds(30));
+        race.OnActivity("s-claude", AgentActivity.Waiting, t0.AddSeconds(95));
+        var claude = race.For("s-claude")!;
+        Assert.Equal(TimeSpan.FromSeconds(95), Contest.Elapsed(claude));
+        claude.Lines = (2, 40, 3);
+        claude.Tokens = new Usage.TaskTokens(1200, 0, 56);
+        var text = Contest.NumbersText(claude);
+        Assert.Contains("+40 -3", text);
+        Assert.Contains("1,200", text);
+        // 시작을 못 본 Codex 는 시간을 지어내지 않는다.
+        race.OnActivity("s-codex", AgentActivity.Waiting, t0);
+        Assert.Null(Contest.Elapsed(race.For("s-codex")!));
+    }
+
+    [Fact]
+    public async Task Checks_run_one_at_a_time_and_only_for_those_that_finished()
+    {
+        var race = Race("claude", "codex", "agy");
+        race.For("s-claude")!.State = race.For("s-codex")!.State = ContestantState.Done;
+        race.For("s-agy")!.State = ContestantState.Failed;
+        int now = 0, most = 0;
+        var folders = new List<string>();
+        var checker = new ContestChecker(async (folder, _, _) =>
+        {
+            most = Math.Max(most, Interlocked.Increment(ref now));
+            lock (folders) folders.Add(folder);
+            await Task.Delay(50);
+            Interlocked.Decrement(ref now);
+            var ok = folder.EndsWith("claude");
+            return new VerifyResult(ok, ok ? 0 : 3, false, "out");
+        });
+        await Task.WhenAll(race.Contestants.Select(c => checker.CheckAsync(c, "test")));
+        Assert.Equal(1, most);
+        Assert.Equal(2, folders.Count);
+        Assert.Equal(ContestCheck.Passed, race.For("s-claude")!.Check);
+        Assert.Equal(ContestCheck.Failed, race.For("s-codex")!.Check);
+        Assert.Contains("3", Contest.CheckText(race.For("s-codex")!));
+        Assert.Equal(ContestCheck.None, race.For("s-agy")!.Check);
+        Assert.Equal(2, race.CheckSummary().Split(" · ").Length);
+        await checker.CheckAsync(race.For("s-claude")!, "  ");
+        Assert.Equal(2, folders.Count);
+    }
+
+    [Fact]
+    public async Task Stopping_a_check_waits_for_it_to_end_and_frees_the_next()
+    {
+        var race = Race("claude", "codex");
+        foreach (var c in race.Contestants) c.State = ContestantState.Done;
+        var ended = false;
+        var started = new TaskCompletionSource();
+        var checker = new ContestChecker(async (folder, _, ct) =>
+        {
+            if (folder.EndsWith("codex")) return new VerifyResult(true, 0, false, "");
+            started.TrySetResult();
+            try { await Task.Delay(Timeout.Infinite, ct); }
+            finally { ended = true; }
+            throw new InvalidOperationException();
+        });
+        var first = checker.CheckAsync(race.Contestants[0], "test");
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var second = checker.CheckAsync(race.Contestants[1], "test");
+        Assert.Equal(ContestCheck.Queued, race.Contestants[1].Check);
+        await checker.StopAsync(race.Contestants[0]).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(ended);
+        Assert.False(checker.IsRunning(race.Contestants[0]));
+        Assert.Equal(ContestCheck.None, race.Contestants[0].Check);
+        await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(ContestCheck.Passed, race.Contestants[1].Check);
+    }
+
+    [Fact]
+    public void The_prompt_tells_every_CLI_the_verify_command_only_when_there_is_one()
+    {
+        Assert.Contains("dotnet test", Contest.Prompt("x", 2, "dotnet test"));
+        Assert.DoesNotContain("`", Contest.Prompt("x", 2));
+    }
+
+    [Fact]
     public void Prompt_and_merge_command()
     {
         var c = Race("claude", "codex");
