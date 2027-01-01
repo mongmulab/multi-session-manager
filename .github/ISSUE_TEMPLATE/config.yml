@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 질문 · 이야기 / Questions and discussion
+    url: https://github.com/mongmulab/multi-session-manager/discussions
+    about: 버그가 아닌 질문이나 쓰는 방법 이야기는 Discussions 에 남겨 주세요 / Questions and how-you-use-it talk go to Discussions
