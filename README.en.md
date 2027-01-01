@@ -16,7 +16,7 @@ and it continues **the same conversation** after you close and reopen the app.
 - **Status at a glance**: each session shows Working, Waiting for input or Needs approval, so you see which terminal needs you. This works for Claude Code and Codex; agy shows Working and Waiting with the agy plugin on, but not Needs approval
 - **Same conversation after a restart**: close the app, open it again, and each session continues its own conversation (Codex and agy after their first prompt)
 
-To try it, get the zip from [Releases](https://github.com/mongmulab/multi-session-manager/releases), extract it and run `MultiSessionManager.exe`. The app is not code-signed, so SmartScreen will warn you the first time; see [Install and run](#install-and-run). Questions and problems go to [Issues](https://github.com/mongmulab/multi-session-manager/issues).
+To try it, get the zip from [Releases](https://github.com/mongmulab/multi-session-manager/releases), extract it and run `MultiSessionManager.exe`. The app is not code-signed, so SmartScreen will warn you the first time; see [Install and run](#install-and-run). If you get stuck on the first try, the **First try** form in [Issues](https://github.com/mongmulab/multi-session-manager/issues/new/choose) helps most; questions go to [Discussions](https://github.com/mongmulab/multi-session-manager/discussions).
 
 Everything else (task board, reviews by another CLI, session hand-offs, Slack, Obsidian vault) is listed below.
 
