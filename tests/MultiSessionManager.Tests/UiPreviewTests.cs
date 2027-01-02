@@ -110,6 +110,32 @@ public sealed class UiPreviewTests
     });
 
     [UiPreviewFact]
+    public void Schedule_dialog() => OnSta(() =>
+    {
+        var sessions = new List<Sessions.Session> { new(new Sessions.SessionRecord { Title = "API 서버", Agent = "claude", WorkingDirectory = @"D:\work\api" }) };
+        foreach (var lang in new[] { "ko", "en" })
+        {
+            Environment.SetEnvironmentVariable("MSM_LANGUAGE", lang);
+            MultiSessionManager.Localization.Loc.Use(null);
+            var saved = new List<Delegation.ScheduledRun>();
+            var saves = 0;
+            var dialog = new ScheduleDialog(saved, sessions, sessions[0].Id, () => saves++);
+            void Save2() { dialog.SaveButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); Pump(); }
+            Save2();
+            Assert.Empty(saved);
+            dialog.InstructionBox.Text = lang == "ko" ? "의존성에 새 버전이 있는지 보고, 바꿀 만한 것을 표로 정리해 주세요. 파일은 고치지 마세요." : "Check for newer dependency versions and list the ones worth updating. Do not change files.";
+            dialog.TimeBox.Text = "09:30";
+            foreach (var box in dialog.DayBoxes.Children.OfType<System.Windows.Controls.CheckBox>().Take(5)) box.IsChecked = true;
+            Save2();
+            Assert.Equal(1, saves);
+            Assert.Equal(5, Assert.Single(saved).Days.Count);
+            Save((FrameworkElement)dialog.Content, 620, 600, $"schedule-{lang}.png");
+        }
+        Environment.SetEnvironmentVariable("MSM_LANGUAGE", null);
+        MultiSessionManager.Localization.Loc.Use(null);
+    });
+
+    [UiPreviewFact]
     public void Slack_window() => OnSta(() =>
     {
         var options = new Messaging.SlackOptions { Enabled = true, UserId = "U01ABCDEF" };

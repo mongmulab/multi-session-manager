@@ -151,6 +151,7 @@ public partial class MainWindow : Window
             _taskBoard = new Delegation.TaskBoard(_relay, Delegation.TaskBoard.DefaultFile());
             _taskBoard.Changed += () => Dispatcher.BeginInvoke(UpdateBoardStatus);
             _taskBoard.Spawn = SpawnBoardWorktreeAsync;
+            WireSchedules();
             WireBoardVerify(_taskBoard);
             WireBoardQueue(_taskBoard);
             WireBoardTokens(_taskBoard);
@@ -685,6 +686,7 @@ public partial class MainWindow : Window
         if (Selected is { } forPreset)
             items.Add(new PaletteItem("\uE734", Loc.T("preset.save"), forPreset.Title, "", "preset save", () => OnSavePreset(this, new RoutedEventArgs())));
         items.Add(new PaletteItem("\uE8AB", Loc.T("chain.menu").TrimEnd('…'), "", "", "chain pipeline workflow orchestrate", OpenChains));
+        items.Add(new PaletteItem("\uE823", Loc.T("schedule.menu").TrimEnd('…'), "", "", "schedule timer cron automation 예약 자동", OpenSchedules));
         items.Add(new PaletteItem("\uE9D5", Loc.T("board.menu").TrimEnd('…'), "", "", "board task split plan 작업판 나눠", OpenBoard));
         items.Add(new PaletteItem("\uE7C1", Loc.T("contest.menu").TrimEnd('…'), Selected?.Title ?? "", "", "contest race compare worktree same task", () => OnContest(null, null)));
         if (_chains?.IsRunning == true)
@@ -1471,6 +1473,7 @@ public partial class MainWindow : Window
         menu.Items.Add(MenuEntry(Loc.T("appmenu.environment"), "\uE9D9", true, (_, _) => ShowEnvironment(welcome: false)));
         menu.Items.Add(MenuEntry(Loc.T("appmenu.feedback"), "\uED15", true, (_, _) => OpenFeedback()));
         menu.Items.Add(MenuEntry(Loc.T("chain.menu"), "\uE8AB", true, (_, _) => OpenChains()));
+        menu.Items.Add(MenuEntry(Loc.T("schedule.menu"), "\uE823", true, (_, _) => OpenSchedules()));
         menu.Items.Add(MenuEntry(Loc.T("board.menu"), "\uE9D5", true, (_, _) => OpenBoard()));
         menu.Items.Add(MenuEntry(Loc.T("contest.menu"), "\uE7C1", true, (_, _) => OnContest(null, null)));
         menu.Items.Add(MenuEntry(Loc.T("slack.menu"), "\uE8BD", true, (_, _) => OpenSlack()));
