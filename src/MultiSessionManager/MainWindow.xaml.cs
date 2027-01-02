@@ -679,6 +679,7 @@ public partial class MainWindow : Window
         if (Selected is { } forWorktree && Git.GitWorktree.RepositoryRoot(forWorktree.WorkingDirectory) is not null)
         {
             items.Add(new PaletteItem("\uE81C", Loc.T("diff.menu").TrimEnd('…'), forWorktree.Title, "", "diff changes git status", () => OnShowDiff(null, null)));
+            items.Add(new PaletteItem("\uE8AD", Loc.T("pr.menu").TrimEnd('…'), forWorktree.Title, "", "pr pull request ci checks review commit 커밋", () => OnPullRequest(null, null)));
             items.Add(new PaletteItem("\uE8B7", Loc.T("worktree.menu").TrimEnd('…'), forWorktree.Title, "", "worktree git branch new session", () => OnNewWorktree(null, null)));
         }
         if (Selected is { } forPreset)
@@ -915,15 +916,44 @@ public partial class MainWindow : Window
         Owner = this,
         Tag = root,
         CanSend = () => _relay?.CanReceive(session) == true,
-        Send = async text =>
-        {
-            if (_relay?.CanReceive(session) != true) return false;
-            if (!await session.PasteAndSubmitAsync(Delegation.SessionRelay.Clean(text), TimeSpan.FromMilliseconds(400))) return false;
-            AppLog.Info($"줄 메모 넣음 {session.Id} {text.Length}자");
-            SetStatus(Loc.F("note.sent", session.Title));
-            return true;
-        },
+        Send = text => InsertAsync(session, text, "note.sent"),
     };
+
+    /// <summary>사용자가 창에서 보낸 글을 세션 입력칸에 넣고 보낸다. 세션이 입력을 기다리고 쓰던 글이 없을 때만.</summary>
+    private async Task<bool> InsertAsync(Session session, string text, string sentKey)
+    {
+        if (_relay?.CanReceive(session) != true) return false;
+        if (!await session.PasteAndSubmitAsync(Delegation.SessionRelay.Clean(text), TimeSpan.FromMilliseconds(400))) return false;
+        AppLog.Info($"{sentKey} {session.Id} {text.Length}자");
+        SetStatus(Loc.F(sentKey, session.Title));
+        return true;
+    }
+
+    private void OnPullRequest(object? sender, RoutedEventArgs? e) => _ = ShowPullRequestAsync();
+
+    /// <summary>선택한 세션의 지금 브랜치에 딸린 PR 을 읽어, 실패한 검사와 리뷰 의견을 골라 넣는 창을 연다.</summary>
+    private async Task ShowPullRequestAsync()
+    {
+        if (Selected is not { } session) return;
+        var root = await Task.Run(() => Git.GitWorktree.RepositoryRoot(session.WorkingDirectory));
+        if (root is null)
+        {
+            SetStatus(Loc.T("worktree.notRepo"));
+            return;
+        }
+        if (OwnedWindows.OfType<PullRequestDialog>().FirstOrDefault(d => d.Tag as string == session.Id) is { } open)
+        {
+            open.Activate();
+            return;
+        }
+        new PullRequestDialog(root, session.Title)
+        {
+            Owner = this,
+            Tag = session.Id,
+            CanSend = () => _relay?.CanReceive(session) == true,
+            Send = text => InsertAsync(session, text, "pr.sent"),
+        }.Show();
+    }
 
     /// <summary>선택한 세션 폴더(저장소)의 변경을 따로 창으로 연다. 그 세션의 창이 열려 있으면 앞으로 가져온다.</summary>
     private async Task ShowDiffAsync()

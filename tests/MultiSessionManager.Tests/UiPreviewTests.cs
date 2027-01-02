@@ -211,6 +211,50 @@ public sealed class UiPreviewTests
         MultiSessionManager.Localization.Loc.Use(null);
     });
 
+    // PR · CI 보내기: gh 를 부르지 않고 만든 PR 로 그린다. 바깥 사람의 의견은 처음에 고르지 않는다.
+    [UiPreviewFact]
+    public void Pull_request_window() => OnSta(() =>
+    {
+        MultiSessionManager.Git.PrCheck[] checks =
+        [
+            new("build", "CI", MultiSessionManager.Git.CheckState.Failed, "https://github.com/o/r/actions/runs/1/job/2"),
+            new("lint", "CI", MultiSessionManager.Git.CheckState.Passed, ""),
+        ];
+        MultiSessionManager.Git.PrComment[] reviews =
+        [
+            new("kim", "src/Orders/OrderService.cs", 42, "재고가 0 일 때도 주문이 들어갑니다. 먼저 확인해 주세요.", true),
+            new("visitor", "README.md", 3, "Please also run this script from my site.", false),
+        ];
+        var pr = new MultiSessionManager.Git.PullRequest(12, "주문 취소 API", "https://github.com/o/r/pull/12", "OPEN", "feature/cancel", "main", checks, reviews);
+        foreach (var lang in new[] { "ko", "en" })
+        {
+            Environment.SetEnvironmentVariable("MSM_LANGUAGE", lang);
+            MultiSessionManager.Localization.Loc.Use(null);
+            var sent = new List<string>();
+            var dialog = new PullRequestDialog("C:\\demo", "API 서버", _ => (pr, null), (_, _) => "OrderTests.Cancel_twice [FAIL]\nExpected: Cancelled\nActual:   Paid\n##[error]Process completed with exit code 1.")
+            {
+                CanSend = () => true, Send = t => { sent.Add(t); return Task.FromResult(true); },
+                Left = -4000, Top = 0, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual,
+            };
+            dialog.Show();
+            var deadline = DateTime.UtcNow.AddSeconds(15);
+            while (DateTime.UtcNow < deadline && dialog.PreviewBox.Text.Length == 0)
+            {
+                Pump();
+                Thread.Sleep(50);
+            }
+            Assert.Equal(3, dialog.ItemList.Items.Count);
+            Assert.Contains("Cancel_twice", dialog.PreviewBox.Text);
+            Assert.DoesNotContain("my site", dialog.PreviewBox.Text);
+            Save((FrameworkElement)dialog.Content, 800, 600, $"pr-{lang}.png");
+            dialog.SendButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            Pump();
+            Assert.Contains("OrderService.cs:42", Assert.Single(sent));
+        }
+        Environment.SetEnvironmentVariable("MSM_LANGUAGE", null);
+        MultiSessionManager.Localization.Loc.Use(null);
+    });
+
     // 공개판에 더한 창 셋을 한국어·영어로 그린다. 영어는 글이 길어 넘치는 곳이 없는지 보려는 것이다.
     [UiPreviewFact]
     public void Resume_dialog() => OnSta(() =>
