@@ -52,6 +52,8 @@ public sealed class GitDiffTests : TempDirTest
         Assert.Null(error);
         Assert.Equal(["a.txt", "new.cs", "old.txt", "scratch.md"], changes.Select(c => c.Path).Order());
         Assert.Equal("D", changes.Single(c => c.Path == "old.txt").Letter);
+        // 더한 줄: a.txt 1 · new.cs 1 · scratch.md(추적 안 함) 1, 뺀 줄: old.txt 1
+        Assert.Equal((4, 3, 1), LineCounts(Repo, baseline));
         // a.txt 의 diff 는 세션 뒤에 붙은 "after" 만 보인다("before" 는 기준에 들어 있다).
         var diff = DiffFor(Repo, changes.Single(c => c.Path == "a.txt"), baseline);
         Assert.Contains(diff, l => l.Kind == LineKind.Added && l.Text == "+after");

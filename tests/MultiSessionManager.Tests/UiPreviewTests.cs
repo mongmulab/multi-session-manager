@@ -130,6 +130,14 @@ public sealed class UiPreviewTests
             contest.Contestants.Add(new Delegation.Contestant { Kind = kind, SessionId = s.Id, Folder = s.WorkingDirectory, Branch = "msm/race-1226-1300-" + kind, State = state });
         }
         sessions[0].DelegateText = "리뷰 2건";
+        contest.VerifyCommand = "dotnet test";
+        var first = contest.Contestants[0];
+        first.StartedAt = DateTimeOffset.Now.AddSeconds(-182);
+        first.FinishedAt = DateTimeOffset.Now;
+        first.Lines = (3, 84, 12);
+        first.Tokens = new Usage.TaskTokens(18234, 412000, 5120);
+        first.Check = Delegation.ContestCheck.Failed;
+        first.CheckResult = new Delegation.VerifyResult(false, 1, false, "Failed: Parse_skips_comments\nTotal 12, failed 1");
         Save((FrameworkElement)new ContestBoard(contest, id => sessions.FirstOrDefault(x => x.Id == id)).Content, 640, 420, "contest-board.png");
     });
 

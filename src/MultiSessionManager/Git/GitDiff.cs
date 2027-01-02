@@ -199,6 +199,29 @@ public static class GitDiff
         return (text, changes.Count, truncated, null);
     }
 
+    /// <summary>
+    /// 기준 대비 바뀐 파일 수와 더한 · 뺀 줄 수. 새 파일은 모든 줄을 더한 것으로 세고, 이진 파일은 파일 수에만 든다.
+    /// git 이 실패하면 null.
+    /// </summary>
+    public static (int Files, int Added, int Removed)? LineCounts(string root, Baseline? baseline)
+    {
+        var (changes, error) = Changes(root, baseline);
+        if (error is not null) return null;
+        var r = GitCli.Run(root, TimeSpan.FromSeconds(30), "-c", "core.quotepath=false", "diff", "--numstat", "--no-ext-diff", "--no-renames", baseline?.Rev ?? "HEAD", "--");
+        if (!r.Ok) return null;
+        int added = 0, removed = 0;
+        foreach (var line in r.Output.Split('\n'))
+        {
+            // "더한 줄<탭>뺀 줄<탭>경로". 이진 파일은 숫자 대신 - 다.
+            var parts = line.Split('\t');
+            if (parts.Length < 3) continue;
+            if (int.TryParse(parts[0], out var a)) added += a;
+            if (int.TryParse(parts[1], out var d)) removed += d;
+        }
+        foreach (var u in changes.Where(c => c.Untracked)) added += NewFile(root, u.Path).Count(l => l.Kind == LineKind.Added);
+        return (changes.Count, added, removed);
+    }
+
     /// <summary>원본 저장소의 맨 위 폴더. worktree 안이어도 원본을 돌려준다. 저장소가 아니면 null.</summary>
     public static string? MainRepository(string directory)
     {

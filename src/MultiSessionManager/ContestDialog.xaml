@@ -23,6 +23,9 @@
             <TextBox x:Name="NameBox" Grid.Column="1" AutomationProperties.LabeledBy="{Binding ElementName=NameLabel}" />
         </Grid>
         <TextBlock x:Name="WhereText" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
+        <TextBlock x:Name="VerifyLabel" Text="{l:T contest.verify}" Margin="0,12,0,4" />
+        <TextBox x:Name="VerifyBox" FontFamily="Consolas" AutomationProperties.LabeledBy="{Binding ElementName=VerifyLabel}" />
+        <TextBlock Text="{l:T contest.verifyHint}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
         <TextBlock x:Name="ErrorText" Foreground="{StaticResource FailedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
             <Button Content="{l:T common.cancel}" IsCancel="True" MinWidth="80" Margin="0,0,8,0" />
