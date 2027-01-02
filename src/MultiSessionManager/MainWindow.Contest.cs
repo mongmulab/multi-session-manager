@@ -317,16 +317,19 @@ public partial class MainWindow
         foreach (var s in others) RemoveSession(s);
         contest.PickedSessionId = picked.SessionId;
         foreach (var c in contest.Contestants.Where(c => c != picked)) _ = ContestChecks.StopAsync(c);
+        var copied = true;
         try
         {
             Clipboard.SetText(command);
         }
-        catch (System.Runtime.InteropServices.ExternalException)
+        catch (System.Runtime.InteropServices.ExternalException ex)
         {
-            // 다른 프로그램이 클립보드를 잡고 있으면 넣지 못한다. 명령은 창에 이미 보였다.
+            // 다른 프로그램이 클립보드를 잡고 있으면 넣지 못한다. 상태줄에 명령을 그대로 보인다.
+            copied = false;
+            AppLog.Info($"비교 실행 합치는 명령을 클립보드에 넣지 못함: {ex.Message}");
         }
         AppLog.Info($"비교 실행 고름 {contest.Id} {picked.Kind} 닫음 {others.Count}");
-        SetStatus(Loc.F("contest.pickedStatus", AgentRouter.DisplayName(picked.Kind)));
+        SetStatus(copied ? Loc.F("contest.pickedStatus", AgentRouter.DisplayName(picked.Kind)) : Loc.F("contest.pickedNoClip", command));
         UpdateContestStatus();
         _board?.Refresh();
         if (Find(picked.SessionId) is { } winner) GoTo(winner);

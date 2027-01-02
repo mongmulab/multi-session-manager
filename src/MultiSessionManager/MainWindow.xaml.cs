@@ -766,8 +766,12 @@ public partial class MainWindow : Window
             StartSession(session);
     }
 
-    private async void StartSession(Session session)
+    private async void StartSession(Session session) => await StartSessionAsync(session);
+
+    /// <returns>세션이 떴는지. 이미 떠 있었거나 뜨지 못했으면 false.</returns>
+    private async Task<bool> StartSessionAsync(Session session)
     {
+        var started = false;
         var (cols, rows) = _sizes.TryGetValue(session.Id, out var size) ? size : (120, 30);
         var watch = System.Diagnostics.Stopwatch.StartNew();
         // "이 세션이 무엇을 바꿨나" 의 기준: CLI 가 일을 시작하기 전의 작업 트리.
@@ -777,7 +781,7 @@ public partial class MainWindow : Window
         try
         {
             var resumed = await _manager!.StartAsync(session, cols, rows);
-            if (resumed is null) return;
+            if (resumed is null) return false;
             session.VaultLabel = VaultBadgeText(session);
             AppLog.Info($"세션 시작 {session.Id} {(resumed.Value ? "resume" : "new")} {cols}x{rows} · {watch.ElapsedMilliseconds}ms");
 
@@ -785,8 +789,9 @@ public partial class MainWindow : Window
             if (!_manager.Sessions.Contains(session))
             {
                 session.Stop();
-                return;
+                return false;
             }
+            started = true;
             // 띄우는 사이에 칸 크기가 바뀌었으면 마지막 크기로 맞춘다.
             if (_sizes.TryGetValue(session.Id, out var latest) && latest != (cols, rows))
                 session.Resize(latest.Cols, latest.Rows);
@@ -801,6 +806,7 @@ public partial class MainWindow : Window
             SetStatus(Loc.F("main.startFailed", session.Title, ex.Message));
         }
         UpdateButtons();
+        return started;
     }
 
     private void OnNewSession(object? sender, RoutedEventArgs? e)
@@ -1264,7 +1270,7 @@ public partial class MainWindow : Window
         }
     }
 
-    // 명령은 넷뿐이다: 세션에 입력 넣기, 세션 버퍼 읽기, 칸 목록, 칸별 마지막 줄. 그 밖의 것은 받지 않는다.
+    // 명령은 다섯뿐이다: 세션에 입력 넣기, 세션 버퍼 읽기, 칸 목록, 칸별 마지막 줄, 세션의 변경 보기 · PR 창 열기. 그 밖의 것은 받지 않는다.
     private async Task<string> OnTestCommand(string op, JsonElement body)
     {
         string? Id() => body.TryGetProperty("id", out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
@@ -1281,6 +1287,16 @@ public partial class MainWindow : Window
                 return "{\"value\":" + await _bridge.ReadPageAsync("[...document.querySelectorAll('.pane')].map(p => [p.dataset.session, p.querySelector('.pane-title')?.textContent ?? ''])") + "}";
             case "snapshot":
                 return "{\"value\":" + await _bridge.ReadPageAsync("window.__msm.snapshot()") + "}";
+            case "open":
+                // 줄의 메뉴 단추는 마우스를 올려야 나타나 화면 자동화로 누를 수 없다.
+                if (Find(Id()) is not { } target || !body.TryGetProperty("window", out var which)) return """{"ok":false}""";
+                SessionList.SelectedItem = target;
+                switch (which.ToString())
+                {
+                    case "diff": OnShowDiff(null, null); return """{"ok":true}""";
+                    case "pr": OnPullRequest(null, null); return """{"ok":true}""";
+                    default: return """{"ok":false}""";
+                }
             default:
                 return """{"ok":false,"error":"unknown"}""";
         }

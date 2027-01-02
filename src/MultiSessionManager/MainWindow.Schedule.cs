@@ -39,8 +39,10 @@ public partial class MainWindow
         // CLI 가 입력을 받을 준비가 됐는지 재지 않아도 되게, 첫 입력으로 넘겨서 띄운다(대화는 이어진다).
         session.Record.InitialPrompt = text;
         _autoStarted.Add(session.Id);
-        StartSession(session);
-        return ScheduleOutcome.Sent;
+        if (await StartSessionAsync(session)) return ScheduleOutcome.Sent;
+        // 뜨지 못했으면 남은 첫 입력을 거둔다. 나중에 사람이 켤 때 들어가면 안 된다.
+        session.Record.TakeInitialPrompt();
+        return ScheduleOutcome.StartFailed;
     }
 
     private void OnScheduleChanged(ScheduledRun run, ScheduleOutcome? outcome)

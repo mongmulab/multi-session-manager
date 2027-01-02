@@ -64,6 +64,8 @@ public enum ScheduleOutcome
     Missing,
     /// <summary>세션이 꺼져 있고 켜지 않게 해 두었다.</summary>
     Stopped,
+    /// <summary>꺼진 세션을 켜지 못했다.</summary>
+    StartFailed,
     /// <summary>사용 한도에 가깝다.</summary>
     Limited,
     /// <summary>앱이 꺼져 있던 사이에 시각이 지났다.</summary>
