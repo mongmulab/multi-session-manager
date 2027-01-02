@@ -78,6 +78,9 @@ public sealed class AppSettings
     /// <summary>저장해 둔 작업 사슬(단계마다 세션 · 지시).</summary>
     public List<Delegation.ChainPreset> Chains { get; set; } = [];
 
+    /// <summary>예약 실행(정한 시각에 세션에 넣을 지시).</summary>
+    public List<Delegation.ScheduledRun> Schedules { get; set; } = [];
+
     public string? PathFor(string kind) => kind switch
     {
         "claude" => ClaudePath,
@@ -121,6 +124,8 @@ public sealed class AppSettings
             settings.Slack.Normalize();
             settings.Chains.RemoveAll(c => c is null);
             foreach (var c in settings.Chains) c.Normalize();
+            settings.Schedules ??= [];
+            settings.Schedules.RemoveAll(s => s is null || !s.Normalize());
             return settings;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)

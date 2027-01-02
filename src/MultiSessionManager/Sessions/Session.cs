@@ -65,6 +65,9 @@ public sealed class Session : INotifyPropertyChanged
     /// <summary>이번 실행을 시작할 때 찍은 저장소 기준. git 저장소가 아니거나 커밋이 없으면 null.</summary>
     public Git.GitDiff.Baseline? Baseline { get; set; }
 
+    /// <summary>변경 보기에서 달고 아직 보내지 않은 줄 메모. 앱을 끄면 사라진다.</summary>
+    public System.Collections.ObjectModel.ObservableCollection<Git.DiffNote> DiffNotes { get; } = [];
+
     /// <summary>이 세션 폴더가 든 git 저장소의 맨 위 폴더. 저장소가 아니면 null.</summary>
     public string? RepoRoot { get; set; }
 

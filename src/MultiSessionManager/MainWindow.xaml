@@ -19,6 +19,7 @@
             <MenuItem Header="{l:T preset.save}" Click="OnSavePreset" Icon="&#xE734;" />
             <MenuItem Tag="worktree" Header="{l:T worktree.menu}" Click="OnNewWorktree" Icon="&#xE8B7;" />
             <MenuItem Tag="diff" Header="{l:T diff.menu}" Click="OnShowDiff" Icon="&#xE81C;" />
+            <MenuItem Tag="pr" Header="{l:T pr.menu}" Click="OnPullRequest" Icon="&#xE8AD;" />
             <!-- 다른 에이전트에게 리뷰 맡기기. 설정에서 끄면 모두 숨긴다. -->
             <MenuItem Tag="delegate" Header="{l:T delegate.menu}" Click="OnDelegate" Icon="&#xE8F2;" />
             <MenuItem Tag="delegateResult" Header="{l:T delegate.menuResult}" Click="OnDelegateResult" />

@@ -151,6 +151,7 @@ public partial class MainWindow : Window
             _taskBoard = new Delegation.TaskBoard(_relay, Delegation.TaskBoard.DefaultFile());
             _taskBoard.Changed += () => Dispatcher.BeginInvoke(UpdateBoardStatus);
             _taskBoard.Spawn = SpawnBoardWorktreeAsync;
+            WireSchedules();
             WireBoardVerify(_taskBoard);
             WireBoardQueue(_taskBoard);
             WireBoardTokens(_taskBoard);
@@ -679,11 +680,13 @@ public partial class MainWindow : Window
         if (Selected is { } forWorktree && Git.GitWorktree.RepositoryRoot(forWorktree.WorkingDirectory) is not null)
         {
             items.Add(new PaletteItem("\uE81C", Loc.T("diff.menu").TrimEnd('…'), forWorktree.Title, "", "diff changes git status", () => OnShowDiff(null, null)));
+            items.Add(new PaletteItem("\uE8AD", Loc.T("pr.menu").TrimEnd('…'), forWorktree.Title, "", "pr pull request ci checks review commit 커밋", () => OnPullRequest(null, null)));
             items.Add(new PaletteItem("\uE8B7", Loc.T("worktree.menu").TrimEnd('…'), forWorktree.Title, "", "worktree git branch new session", () => OnNewWorktree(null, null)));
         }
         if (Selected is { } forPreset)
             items.Add(new PaletteItem("\uE734", Loc.T("preset.save"), forPreset.Title, "", "preset save", () => OnSavePreset(this, new RoutedEventArgs())));
         items.Add(new PaletteItem("\uE8AB", Loc.T("chain.menu").TrimEnd('…'), "", "", "chain pipeline workflow orchestrate", OpenChains));
+        items.Add(new PaletteItem("\uE823", Loc.T("schedule.menu").TrimEnd('…'), "", "", "schedule timer cron automation 예약 자동", OpenSchedules));
         items.Add(new PaletteItem("\uE9D5", Loc.T("board.menu").TrimEnd('…'), "", "", "board task split plan 작업판 나눠", OpenBoard));
         items.Add(new PaletteItem("\uE7C1", Loc.T("contest.menu").TrimEnd('…'), Selected?.Title ?? "", "", "contest race compare worktree same task", () => OnContest(null, null)));
         if (_chains?.IsRunning == true)
@@ -763,8 +766,12 @@ public partial class MainWindow : Window
             StartSession(session);
     }
 
-    private async void StartSession(Session session)
+    private async void StartSession(Session session) => await StartSessionAsync(session);
+
+    /// <returns>세션이 떴는지. 이미 떠 있었거나 뜨지 못했으면 false.</returns>
+    private async Task<bool> StartSessionAsync(Session session)
     {
+        var started = false;
         var (cols, rows) = _sizes.TryGetValue(session.Id, out var size) ? size : (120, 30);
         var watch = System.Diagnostics.Stopwatch.StartNew();
         // "이 세션이 무엇을 바꿨나" 의 기준: CLI 가 일을 시작하기 전의 작업 트리.
@@ -774,7 +781,7 @@ public partial class MainWindow : Window
         try
         {
             var resumed = await _manager!.StartAsync(session, cols, rows);
-            if (resumed is null) return;
+            if (resumed is null) return false;
             session.VaultLabel = VaultBadgeText(session);
             AppLog.Info($"세션 시작 {session.Id} {(resumed.Value ? "resume" : "new")} {cols}x{rows} · {watch.ElapsedMilliseconds}ms");
 
@@ -782,8 +789,9 @@ public partial class MainWindow : Window
             if (!_manager.Sessions.Contains(session))
             {
                 session.Stop();
-                return;
+                return false;
             }
+            started = true;
             // 띄우는 사이에 칸 크기가 바뀌었으면 마지막 크기로 맞춘다.
             if (_sizes.TryGetValue(session.Id, out var latest) && latest != (cols, rows))
                 session.Resize(latest.Cols, latest.Rows);
@@ -798,6 +806,7 @@ public partial class MainWindow : Window
             SetStatus(Loc.F("main.startFailed", session.Title, ex.Message));
         }
         UpdateButtons();
+        return started;
     }
 
     private void OnNewSession(object? sender, RoutedEventArgs? e)
@@ -906,7 +915,55 @@ public partial class MainWindow : Window
 
     private void OnShowDiff(object? sender, RoutedEventArgs? e) => _ = ShowDiffAsync();
 
-    /// <summary>선택한 세션 폴더(저장소)의 변경을 따로 창으로 연다. 같은 저장소 창이 열려 있으면 앞으로 가져온다.</summary>
+    // 같은 폴더라도 세션마다 창을 따로 둔다. 줄 메모가 가는 세션이 다르다.
+    private DiffDialog? OpenDiff(string root, Session session) => OwnedWindows.OfType<DiffDialog>().FirstOrDefault(d =>
+        d.SessionId == session.Id && string.Equals(d.Tag as string, root, StringComparison.OrdinalIgnoreCase));
+
+    private DiffDialog NewDiff(string root, Session session) => new(root, session.Title, session)
+    {
+        Owner = this,
+        Tag = root,
+        CanSend = () => _relay?.CanReceive(session) == true,
+        Send = text => InsertAsync(session, text, "note.sent"),
+    };
+
+    /// <summary>사용자가 창에서 보낸 글을 세션 입력칸에 넣고 보낸다. 세션이 입력을 기다리고 쓰던 글이 없을 때만.</summary>
+    private async Task<bool> InsertAsync(Session session, string text, string sentKey)
+    {
+        if (_relay?.CanReceive(session) != true) return false;
+        if (!await session.PasteAndSubmitAsync(Delegation.SessionRelay.Clean(text), TimeSpan.FromMilliseconds(400))) return false;
+        AppLog.Info($"{sentKey} {session.Id} {text.Length}자");
+        SetStatus(Loc.F(sentKey, session.Title));
+        return true;
+    }
+
+    private void OnPullRequest(object? sender, RoutedEventArgs? e) => _ = ShowPullRequestAsync();
+
+    /// <summary>선택한 세션의 지금 브랜치에 딸린 PR 을 읽어, 실패한 검사와 리뷰 의견을 골라 넣는 창을 연다.</summary>
+    private async Task ShowPullRequestAsync()
+    {
+        if (Selected is not { } session) return;
+        var root = await Task.Run(() => Git.GitWorktree.RepositoryRoot(session.WorkingDirectory));
+        if (root is null)
+        {
+            SetStatus(Loc.T("worktree.notRepo"));
+            return;
+        }
+        if (OwnedWindows.OfType<PullRequestDialog>().FirstOrDefault(d => d.Tag as string == session.Id) is { } open)
+        {
+            open.Activate();
+            return;
+        }
+        new PullRequestDialog(root, session.Title)
+        {
+            Owner = this,
+            Tag = session.Id,
+            CanSend = () => _relay?.CanReceive(session) == true,
+            Send = text => InsertAsync(session, text, "pr.sent"),
+        }.Show();
+    }
+
+    /// <summary>선택한 세션 폴더(저장소)의 변경을 따로 창으로 연다. 그 세션의 창이 열려 있으면 앞으로 가져온다.</summary>
     private async Task ShowDiffAsync()
     {
         if (Selected is not { } session) return;
@@ -917,14 +974,14 @@ public partial class MainWindow : Window
             SetStatus(Loc.T("worktree.notRepo"));
             return;
         }
-        if (OwnedWindows.OfType<DiffDialog>().FirstOrDefault(d => string.Equals(d.Tag as string, root, StringComparison.OrdinalIgnoreCase)) is { } open)
+        if (OpenDiff(root, session) is { } open)
         {
             open.Activate();
             return;
         }
         try
         {
-            new DiffDialog(root, session.Title, session) { Owner = this, Tag = root }.Show();
+            NewDiff(root, session).Show();
         }
         catch (Exception ex)
         {
@@ -1213,7 +1270,7 @@ public partial class MainWindow : Window
         }
     }
 
-    // 명령은 넷뿐이다: 세션에 입력 넣기, 세션 버퍼 읽기, 칸 목록, 칸별 마지막 줄. 그 밖의 것은 받지 않는다.
+    // 명령은 다섯뿐이다: 세션에 입력 넣기, 세션 버퍼 읽기, 칸 목록, 칸별 마지막 줄, 세션의 변경 보기 · PR 창 열기. 그 밖의 것은 받지 않는다.
     private async Task<string> OnTestCommand(string op, JsonElement body)
     {
         string? Id() => body.TryGetProperty("id", out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
@@ -1230,6 +1287,16 @@ public partial class MainWindow : Window
                 return "{\"value\":" + await _bridge.ReadPageAsync("[...document.querySelectorAll('.pane')].map(p => [p.dataset.session, p.querySelector('.pane-title')?.textContent ?? ''])") + "}";
             case "snapshot":
                 return "{\"value\":" + await _bridge.ReadPageAsync("window.__msm.snapshot()") + "}";
+            case "open":
+                // 줄의 메뉴 단추는 마우스를 올려야 나타나 화면 자동화로 누를 수 없다.
+                if (Find(Id()) is not { } target || !body.TryGetProperty("window", out var which)) return """{"ok":false}""";
+                SessionList.SelectedItem = target;
+                switch (which.ToString())
+                {
+                    case "diff": OnShowDiff(null, null); return """{"ok":true}""";
+                    case "pr": OnPullRequest(null, null); return """{"ok":true}""";
+                    default: return """{"ok":false}""";
+                }
             default:
                 return """{"ok":false,"error":"unknown"}""";
         }
@@ -1422,6 +1489,7 @@ public partial class MainWindow : Window
         menu.Items.Add(MenuEntry(Loc.T("appmenu.environment"), "\uE9D9", true, (_, _) => ShowEnvironment(welcome: false)));
         menu.Items.Add(MenuEntry(Loc.T("appmenu.feedback"), "\uED15", true, (_, _) => OpenFeedback()));
         menu.Items.Add(MenuEntry(Loc.T("chain.menu"), "\uE8AB", true, (_, _) => OpenChains()));
+        menu.Items.Add(MenuEntry(Loc.T("schedule.menu"), "\uE823", true, (_, _) => OpenSchedules()));
         menu.Items.Add(MenuEntry(Loc.T("board.menu"), "\uE9D5", true, (_, _) => OpenBoard()));
         menu.Items.Add(MenuEntry(Loc.T("contest.menu"), "\uE7C1", true, (_, _) => OnContest(null, null)));
         menu.Items.Add(MenuEntry(Loc.T("slack.menu"), "\uE8BD", true, (_, _) => OpenSlack()));

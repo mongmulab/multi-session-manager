@@ -1,0 +1,53 @@
+<Window x:Class="MultiSessionManager.ScheduleDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l="clr-namespace:MultiSessionManager.Localization"
+        Title="{l:T schedule.title}" Width="620" Height="600" MinWidth="520" MinHeight="460"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource TextBrush}"
+        FontFamily="{StaticResource UiFont}" FontSize="13">
+    <DockPanel Margin="20,16,20,16">
+        <StackPanel DockPanel.Dock="Top">
+            <TextBlock Text="{l:T schedule.hint}" Foreground="{StaticResource SubtleTextBrush}" FontSize="11" TextWrapping="Wrap" />
+            <Grid Margin="0,12,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" SharedSizeGroup="L" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <TextBlock Text="{l:T schedule.saved}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                <ComboBox x:Name="SavedBox" Grid.Column="1" SelectionChanged="OnSavedChanged" AutomationProperties.Name="{l:T schedule.saved}" />
+                <Button x:Name="DeleteButton" Grid.Column="2" Content="{l:T schedule.delete}" Margin="8,0,0,0" Padding="10,2" Click="OnDelete" />
+                <TextBlock Grid.Row="1" Text="{l:T schedule.name}" VerticalAlignment="Center" Margin="0,8,12,0" />
+                <TextBox x:Name="NameBox" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,8,0,0" MaxLength="80" AutomationProperties.Name="{l:T schedule.name}" />
+                <TextBlock Grid.Row="2" Text="{l:T schedule.session}" VerticalAlignment="Center" Margin="0,8,12,0" />
+                <ComboBox x:Name="SessionBox" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,8,0,0" AutomationProperties.Name="{l:T schedule.session}" />
+                <TextBlock Grid.Row="3" Text="{l:T schedule.time}" VerticalAlignment="Center" Margin="0,8,12,0" />
+                <StackPanel Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,8,0,0">
+                    <TextBox x:Name="TimeBox" Width="72" MaxLength="5" AutomationProperties.Name="{l:T schedule.time}" TextChanged="OnWhenChanged" />
+                    <StackPanel x:Name="DayBoxes" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0" />
+                </StackPanel>
+                <TextBlock x:Name="WhenText" Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" Foreground="{StaticResource SubtleTextBrush}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap" />
+            </Grid>
+            <TextBlock Text="{l:T schedule.instruction}" Margin="0,12,0,4" />
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom">
+            <CheckBox x:Name="StartBox" Content="{l:T schedule.startStopped}" Foreground="{StaticResource TextBrush}" Margin="0,10,0,0" />
+            <CheckBox x:Name="EnabledBox" Content="{l:T schedule.enabled}" Foreground="{StaticResource TextBrush}" Margin="0,6,0,0" Click="OnWhenChanged" />
+            <TextBlock x:Name="InfoText" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+                <Button Content="{l:T common.close}" IsCancel="True" MinWidth="80" Margin="0,0,8,0" />
+                <Button x:Name="SaveButton" Content="{l:T common.save}" MinWidth="80" Style="{StaticResource PrimaryButton}" Click="OnSave" />
+            </StackPanel>
+        </StackPanel>
+        <TextBox x:Name="InstructionBox" AcceptsReturn="True" TextWrapping="Wrap" MaxLength="4000" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"
+                 AutomationProperties.Name="{l:T schedule.instruction}" />
+    </DockPanel>
+</Window>

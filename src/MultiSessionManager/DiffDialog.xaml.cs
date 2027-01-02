@@ -10,7 +10,7 @@ using MultiSessionManager.Sessions;
 
 namespace MultiSessionManager;
 
-/// <summary>세션 폴더의 바뀐 파일과 diff 를 보여 준다(읽기 전용). 창을 띄운 채 터미널을 계속 쓸 수 있다.</summary>
+/// <summary>세션 폴더의 바뀐 파일과 diff 를 보여 준다(파일은 고치지 않는다). 창을 띄운 채 터미널을 계속 쓸 수 있다.</summary>
 public partial class DiffDialog : Window
 {
     private static readonly Brush AddedBack = Frozen(0x1A, 0x3A, 0x6B, 0x3A);
@@ -34,11 +34,17 @@ public partial class DiffDialog : Window
     private FileSystemWatcher? _watcher;
     private readonly DispatcherTimer _debounce = new() { Interval = TimeSpan.FromMilliseconds(700) };
 
+    public string? SessionId => _session?.Id;
+
     /// <summary>무엇과 비교하나: 마지막 커밋 · 세션 시작 때 작업 트리 · 기본 브랜치와 갈라진 곳.</summary>
     public enum BaseMode { Head, Session, Branch }
 
     /// <summary>한 줄. 줄 번호는 옛 파일 · 새 파일 기준이고, 해당 없으면 빈 글이다.</summary>
-    public sealed record Row(string OldNo, string NewNo, string Text, Brush Foreground, Brush Background);
+    public sealed record Row(string OldNo, string NewNo, string Text, Brush Foreground, Brush Background)
+    {
+        /// <summary>메모가 붙은 줄. 왼쪽에 표시한다.</summary>
+        public bool Noted { get; init; }
+    }
 
     public DiffDialog(string root, string title, Session? session = null)
     {
@@ -60,6 +66,7 @@ public partial class DiffDialog : Window
         };
         Loaded += (_, _) =>
         {
+            StartNotes();
             Watch();
             _ = LoadAsync();
         };
@@ -225,7 +232,7 @@ public partial class DiffDialog : Window
             });
             return;
         }
-        var rows = ToRows(lines);
+        var rows = Marked(ToRows(lines), change.Path);
         var samePath = _shownPath == change.Path;
         if (samePath && DiffLines.ItemsSource is List<Row> shown && shown.SequenceEqual(rows) && DiffLines.Visibility == Visibility.Visible) return;
         var offset = _keepScroll && samePath ? Scroller()?.VerticalOffset : null;
@@ -271,7 +278,8 @@ public partial class DiffDialog : Window
     public static List<Row> ToRows(IReadOnlyList<GitDiff.Line> lines)
     {
         var rows = new List<Row>(lines.Count);
-        int oldNo = 0, newNo = 0;
+        // 추적 안 하는 새 파일은 @@ 줄 없이 더한 줄만 온다. 그때 첫 줄이 1 이다.
+        int oldNo = 0, newNo = 1;
         foreach (var line in lines)
         {
             switch (line.Kind)

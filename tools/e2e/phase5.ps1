@@ -14,6 +14,8 @@
     [switch]$SkipOrder,
     [switch]$SkipMerge,
     [switch]$SkipSets,
+    [switch]$SkipNotes,
+    [switch]$SkipSchedule,
     [long]$TokenLimit = 0,  # 0 보다 크면 설정에 작업판 토큰 상한으로 넣고 I 를 돈다(다른 구간은 Skip 으로 끌 것)
     [switch]$ReuseConfig  # 앞에서 만든 시험 설정을 그대로 쓴다(복사에 10분쯤 걸린다)
 )
@@ -27,6 +29,8 @@
 #  H. 끝난 일 합치기(G 뒤): 저장소 검증 명령을 두고 작업판 창 [끝난 일 합치기] → 확인 → 순서대로 main 에 합침 → 검증 통과 → 작업 트리 지우기 확인
 #  I. 작업판 토큰 상한(-TokenLimit): worker 에 오래 걸리는 일을 맡김 → 1분 검사에서 상한을 넘음 → 앱이 턴을 멈추고(Esc) 막힘
 #  J. 작업판 묶음 · 보고서: 설정에 둔 묶음을 판에 올림 → 목표 칸 → 나눠 맡기기 → 순서대로 worker 가 끝냄(새 일 없음) → [보고서] 파일 → [지금 판을 묶음으로]
+#  K. 줄 메모 · PR 창: planner 의 README 를 고침 → 변경 보기에서 줄에 메모 → 보내기 → planner 가 반영. PR 창은 초안 부탁 글이 채워지는지만 본다(GitHub 저장소가 아니다)
+#  L. 예약 실행: 예약 창에서 2분 뒤 한 번 → 떠 있는 worker 에 들어감. 설정에 둔 예약은 꺼진 race 세션을 켜서 넣음
 #  D. 작업판 · 나눠 맡기기: 작업판 창에서 planner 에 목표 → board_add · board_assign → worker 답 → 작업판에 끝남 · 결과 → planner 가 모아 보고
 # Claude 는 시험용 설정(acceptEdits, Haiku). Codex 는 사용자 설정 그대로라, 끝나면 시험이 만든 Codex 대화 · 신뢰 항목을 지운다.
 $ErrorActionPreference = "Stop"
@@ -119,6 +123,10 @@ $chain = @{
             @{ Title = "Compute 13 * 17 and answer with only the number"; Detail = ""; After = @(0) }) })
     }
     Chains = @($chain)
+    Schedules = @(if (-not $SkipSchedule) { @{
+        Id = "s-e2e"; Name = "e2e stopped"; SessionId = "s2"; At = (Get-Date).AddMinutes(4).ToString("HH:mm"); CheckedUntil = (Get-Date).ToString("s")
+        Instruction = "Create a file named sched2.txt containing the single line: stopped. Do nothing else."
+    } })
 } | ConvertTo-Json -Depth 10 | Set-Content $settingsFile -Encoding utf8
 
 # ── 판정 · 도구 ──
@@ -204,6 +212,8 @@ function AppMenu([string]$name) {
     } while ((Get-Date) -lt $deadline)
     throw "메뉴 '$name' 을 찾지 못했습니다"
 }
+function Value($element, [string]$text) { $element.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($text) }
+function CloseWindow($w) { try { $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() } catch { } }
 function WaitUntil([scriptblock]$Done, [int]$Seconds, [scriptblock]$Each = {}) {
     $deadline = (Get-Date).AddSeconds($Seconds)
     do {
@@ -232,6 +242,88 @@ try {
     $ok = WaitUntil { (Ready "s0") -and (Ready "s1") } 90
     Check "처음: planner · worker Claude 가 입력을 기다림" $ok ((@(Get-MsmListText $app)) -join " // ")
     Set-MsmActive $app | Out-Null
+
+    # ── K. 줄 메모 · PR 창 ──
+    if (-not $SkipNotes) {
+        Set-Content (Join-Path $plan "README.md") "board demo`ncolour: TODO" -Encoding utf8
+        Ctl "open" @{ id = "s0"; window = "diff" } | Out-Null
+        $dw = WindowWith "DiffLines" 40
+        Check "줄 메모: 변경 보기 창" ([bool]$dw) ""
+        if ($dw) {
+            $item = Cond $UIA::ControlTypeProperty ([System.Windows.Automation.ControlType]::ListItem)
+            $pick = {
+                $lines = ById $dw "DiffLines"
+                @($lines.FindAll($Tree::Descendants, $item)) | Where-Object { (AllText $_) -match 'colour: TODO' } | Select-Object -First 1
+            }
+            $row = $null
+            WaitUntil { $script:noteRow = & $pick; [bool]$script:noteRow } 30 | Out-Null
+            $row = $script:noteRow
+            Check "줄 메모: 더한 줄이 보임" ([bool]$row) $(if ($row) { AllText $row } else { AllText $dw })
+            if ($row) {
+                $row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+                Start-Sleep -Milliseconds 500
+                Value (ById $dw "NoteBox") "Replace TODO on this line with the word green. Change nothing else."
+                Start-Sleep -Milliseconds 300
+                Press (ById $dw "AddNoteButton")
+                $can = WaitUntil { $b = ById $dw "SendButton"; $b -and $b.Current.IsEnabled } 30
+                Check "줄 메모: 메모를 달면 보내기를 누를 수 있음" $can (AllText $dw)
+                Save-MsmShot $app (Join-Path $OutDir "p5_k_notes.png")
+                Press (ById $dw "SendButton")
+                $fixed = WaitUntil { (Get-Content (Join-Path $plan "README.md") -Raw) -match 'colour: green' } 240 {
+                    if ((Status "planner") -match '확인 필요') { Send "s0" @("wait:500", "key:Enter"); Start-Sleep -Seconds 2 }
+                }
+                Check "줄 메모: planner 가 그 줄을 고침" $fixed ((Get-Content (Join-Path $plan "README.md")) -join "|")
+                $left = ById $dw "SendButton"
+                Check "줄 메모: 보낸 메모는 사라짐" (-not $left -or $left.Current.IsOffscreen) ""
+            }
+            CloseWindow $dw
+        }
+        WaitUntil { (Status "planner") -match '입력 대기' } 90 | Out-Null
+        Ctl "open" @{ id = "s0"; window = "pr" } | Out-Null
+        $pw = WindowWith "DraftButton" 40
+        Check "PR 창: 열림" ([bool]$pw) ""
+        if ($pw) {
+            WaitUntil { (ById $pw "RefreshButton").Current.IsEnabled } 30 | Out-Null
+            Press (ById $pw "DraftButton"); Start-Sleep -Seconds 1
+            $draft = (ById $pw "PreviewBox").GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
+            $canSend = WaitUntil { (ById $pw "SendButton").Current.IsEnabled } 15
+            Check "PR 창: GitHub 저장소가 아니어도 초안 부탁 글이 채워지고 보낼 수 있음" ($draft.Length -gt 20 -and $canSend) ("{0} // {1}" -f (ById $pw "InfoText").Current.Name, $draft.Substring(0, [math]::Min(120, $draft.Length)))
+            CloseWindow $pw
+        }
+    }
+
+    # ── L. 예약 실행 ──
+    if (-not $SkipSchedule) {
+        Remove-Item (Join-Path $work "sched1.txt") -ErrorAction SilentlyContinue
+        Select-MsmSession $app 1
+        AppMenu "예약 실행…"
+        $sw = WindowWith "InstructionBox" 40
+        Check "예약: 창이 열리고 설정의 예약이 보임" ($sw -and (ById $sw "NameBox").GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -eq "e2e stopped") ""
+        if ($sw) {
+            $box = ById $sw "SavedBox"
+            $box.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand(); Start-Sleep -Milliseconds 700
+            $first = $box.FindFirst($Tree::Descendants, (Cond $UIA::ControlTypeProperty ([System.Windows.Automation.ControlType]::ListItem)))
+            $first.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 300
+            $box.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse()
+            Value (ById $sw "NameBox") "e2e once"
+            Value (ById $sw "InstructionBox") "Create a file named sched1.txt containing the single line: running. Do nothing else."
+            $at = (Get-Date).AddMinutes(2).ToString("HH:mm")
+            Value (ById $sw "TimeBox") $at
+            Press (ById $sw "SaveButton"); Start-Sleep -Seconds 1
+            $stored = @((Get-Content $settingsFile -Raw -Encoding UTF8 | ConvertFrom-Json).Schedules | Where-Object { $_.Name -eq "e2e once" })
+            Check "예약: 새 예약이 worker 로 저장됨" ($stored.Count -eq 1 -and $stored[0].SessionId -eq "s1" -and $stored[0].At -eq $at) "$((ById $sw 'WhenText').Current.Name)"
+            CloseWindow $sw
+            $answer = { foreach ($n in @(@("worker", "s1"), @("race", "s2"))) { if ((Status $n[0]) -match '확인 필요') { Send $n[1] @("wait:500", "key:Enter"); Start-Sleep -Seconds 2 } } }
+            $one = WaitUntil { Test-Path (Join-Path $work "sched1.txt") } 300 $answer
+            Check "예약: 떠 있는 worker 가 정한 시각에 일함" ($one -and (Get-Item (Join-Path $work "sched1.txt")).LastWriteTime.ToString("HH:mm") -ge $at) "$at"
+            $two = WaitUntil { Test-Path (Join-Path $race "sched2.txt") } 420 $answer
+            Check "예약: 꺼져 있던 race 를 켜서 넣음" $two (Item "race")
+            $after = @((Get-Content $settingsFile -Raw -Encoding UTF8 | ConvertFrom-Json).Schedules)
+            Check "예약: 한 번짜리는 꺼지고 결과가 남음" (@($after | Where-Object { -not $_.Enabled -and $_.LastResult -eq "Sent" }).Count -eq 2) (($after | ForEach-Object { "$($_.Name) $($_.Enabled) $($_.LastResult)" }) -join " // ")
+            Save-MsmShot $app (Join-Path $OutDir "p5_l_schedule.png")
+        }
+        Remove-Item (Join-Path $race "sched2.txt") -ErrorAction SilentlyContinue
+    }
 
     # ── I. 작업판 토큰 상한 ──
     if ($TokenLimit -gt 0) {
