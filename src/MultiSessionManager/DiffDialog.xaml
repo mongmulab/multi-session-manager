@@ -68,11 +68,47 @@
                 </ListBox.ItemTemplate>
             </ListBox>
             <GridSplitter Grid.Column="1" Width="1" HorizontalAlignment="Stretch" Background="{StaticResource BorderBrush}" />
-            <Grid Grid.Column="2" Background="#1E1E1E">
+            <DockPanel Grid.Column="2" Background="#1E1E1E">
+                <!-- 줄 메모: 줄을 고르면 메모 칸이, 메모가 있으면 목록과 보내기 단추가 나온다 -->
+                <Border x:Name="NotePanel" DockPanel.Dock="Bottom" Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0"
+                        Padding="14,8,10,10" Visibility="Collapsed">
+                    <StackPanel>
+                        <ScrollViewer MaxHeight="130" VerticalScrollBarVisibility="Auto" Focusable="False">
+                            <ItemsControl x:Name="NoteList" AutomationProperties.Name="{l:T note.list}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="0,0,0,4">
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource ViewActionButton}" Content="&#xE711;" Click="OnRemoveNote" VerticalAlignment="Top"
+                                                    ToolTip="{l:T note.remove}" AutomationProperties.Name="{l:T note.remove}" />
+                                            <StackPanel Background="Transparent" Cursor="Hand" MouseLeftButtonUp="OnNotePicked">
+                                                <TextBlock Text="{Binding Where}" Foreground="{StaticResource SubtleTextBrush}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                        <StackPanel x:Name="NoteEditor" Margin="0,2,0,0">
+                            <TextBlock x:Name="NoteWhere" Foreground="{StaticResource SubtleTextBrush}" FontSize="12" Margin="0,0,0,4" TextTrimming="CharacterEllipsis" />
+                            <DockPanel>
+                                <Button x:Name="AddNoteButton" DockPanel.Dock="Right" Content="{l:T note.add}" Margin="8,0,0,0" VerticalAlignment="Top" IsEnabled="False" Click="OnAddNote" />
+                                <TextBox x:Name="NoteBox" TextWrapping="Wrap" MaxLength="1000" MaxHeight="90" VerticalScrollBarVisibility="Auto"
+                                         AutomationProperties.Name="{l:T note.box}" ToolTip="{l:T note.boxTip}" TextChanged="OnNoteText" PreviewKeyDown="OnNoteKey" />
+                            </DockPanel>
+                        </StackPanel>
+                        <DockPanel x:Name="SendRow" Margin="0,8,0,0">
+                            <Button x:Name="SendButton" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Margin="12,0,0,0" MaxWidth="320" Click="OnSendNotes" />
+                            <TextBlock x:Name="NoteInfo" Foreground="{StaticResource SubtleTextBrush}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+                <Grid>
                 <ListBox x:Name="DiffLines" AutomationProperties.Name="{l:T diff.lines}" Background="Transparent" BorderThickness="0"
                          FontFamily="Cascadia Mono, Consolas, Malgun Gothic" FontSize="12.5"
                          VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
-                         ScrollViewer.HorizontalScrollBarVisibility="Auto" SelectionMode="Extended">
+                         ScrollViewer.HorizontalScrollBarVisibility="Auto" SelectionMode="Extended"
+                         SelectionChanged="OnLinesSelected" PreviewKeyDown="OnLinesKey">
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem">
                             <Setter Property="Background" Value="{Binding Background}" />
@@ -97,17 +133,24 @@
                     <ListBox.ItemTemplate>
                         <DataTemplate>
                             <StackPanel Orientation="Horizontal">
-                                <!-- 줄 번호 칸: 옛 파일 · 새 파일 -->
-                                <TextBlock Text="{Binding OldNo}" Width="44" TextAlignment="Right" Foreground="#6E7681" />
+                                <!-- 메모 표시 · 줄 번호 칸: 옛 파일 · 새 파일 -->
+                                <Border x:Name="NoteMark" Width="3" Background="Transparent" />
+                                <TextBlock Text="{Binding OldNo}" Width="41" TextAlignment="Right" Foreground="#6E7681" />
                                 <TextBlock Text="{Binding NewNo}" Width="44" TextAlignment="Right" Foreground="#6E7681" />
                                 <TextBlock Text="{Binding Text}" Margin="14,0,12,0" />
                             </StackPanel>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding Noted}" Value="True">
+                                    <Setter TargetName="NoteMark" Property="Background" Value="{StaticResource AccentBrush}" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
                 <TextBlock x:Name="EmptyText" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" Margin="24"
                            Foreground="{StaticResource SubtleTextBrush}" Visibility="Collapsed" />
-            </Grid>
+                </Grid>
+            </DockPanel>
         </Grid>
     </DockPanel>
 </Window>

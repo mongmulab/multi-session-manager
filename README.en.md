@@ -35,7 +35,8 @@ Everything else (task board, reviews by another CLI, session hand-offs, Slack, O
 - **Send feedback** from the gear button: it previews exactly what will be sent and opens a GitHub issue page. The app itself sends nothing
 - Save folders you open often with **Save as preset** in the session menu; open them from the New button or the command palette without picking a folder. Remove them in Settings
 - For a session in a git repository, **New session in a worktree** (session menu or palette) creates branch `msm/<name>` in `<repo>-worktrees\<name>` next to the repository and opens it with the same CLI, so several AIs can work on one repository without overwriting each other. Remove it with `git worktree remove` when done; the app never deletes it
-- **View changes** in the same menu opens a separate window with the session folder's changed files and their diff, with line numbers. It is read-only and the terminal stays usable while it is open
+- **View changes** in the same menu opens a separate window with the session folder's changed files and their diff, with line numbers. It does not change files, and the terminal stays usable while it is open
+- Select a line in View changes (hold `Shift` for several) and a **line note** box appears below. Collect as many notes as you like, then **Send to** the session: they go into its input box with the file, line numbers and the quoted code. This works only while the session is waiting for input with nothing typed. Unsent notes survive closing the window, not closing the app
   - Pick what to compare with: **Session start** (the working tree when this session started, the default), **Last commit**, or **Default branch** (where you split from main etc.)
   - It reloads by itself when files change. F5 refreshes too
   - The session-start baseline is taken with `git stash create`, which only writes a commit object and leaves the working tree, index and stash list alone

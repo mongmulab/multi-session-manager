@@ -906,7 +906,26 @@ public partial class MainWindow : Window
 
     private void OnShowDiff(object? sender, RoutedEventArgs? e) => _ = ShowDiffAsync();
 
-    /// <summary>선택한 세션 폴더(저장소)의 변경을 따로 창으로 연다. 같은 저장소 창이 열려 있으면 앞으로 가져온다.</summary>
+    // 같은 폴더라도 세션마다 창을 따로 둔다. 줄 메모가 가는 세션이 다르다.
+    private DiffDialog? OpenDiff(string root, Session session) => OwnedWindows.OfType<DiffDialog>().FirstOrDefault(d =>
+        d.SessionId == session.Id && string.Equals(d.Tag as string, root, StringComparison.OrdinalIgnoreCase));
+
+    private DiffDialog NewDiff(string root, Session session) => new(root, session.Title, session)
+    {
+        Owner = this,
+        Tag = root,
+        CanSend = () => _relay?.CanReceive(session) == true,
+        Send = async text =>
+        {
+            if (_relay?.CanReceive(session) != true) return false;
+            if (!await session.PasteAndSubmitAsync(Delegation.SessionRelay.Clean(text), TimeSpan.FromMilliseconds(400))) return false;
+            AppLog.Info($"줄 메모 넣음 {session.Id} {text.Length}자");
+            SetStatus(Loc.F("note.sent", session.Title));
+            return true;
+        },
+    };
+
+    /// <summary>선택한 세션 폴더(저장소)의 변경을 따로 창으로 연다. 그 세션의 창이 열려 있으면 앞으로 가져온다.</summary>
     private async Task ShowDiffAsync()
     {
         if (Selected is not { } session) return;
@@ -917,14 +936,14 @@ public partial class MainWindow : Window
             SetStatus(Loc.T("worktree.notRepo"));
             return;
         }
-        if (OwnedWindows.OfType<DiffDialog>().FirstOrDefault(d => string.Equals(d.Tag as string, root, StringComparison.OrdinalIgnoreCase)) is { } open)
+        if (OpenDiff(root, session) is { } open)
         {
             open.Activate();
             return;
         }
         try
         {
-            new DiffDialog(root, session.Title, session) { Owner = this, Tag = root }.Show();
+            NewDiff(root, session).Show();
         }
         catch (Exception ex)
         {

@@ -241,14 +241,14 @@ public partial class MainWindow
 
     private void ShowDiffFor(Session session)
     {
-        if (OwnedWindows.OfType<DiffDialog>().FirstOrDefault(d => string.Equals(d.Tag as string, session.WorkingDirectory, StringComparison.OrdinalIgnoreCase)) is { } open)
+        if (OpenDiff(session.WorkingDirectory, session) is { } open)
         {
             open.Activate();
             return;
         }
         try
         {
-            new DiffDialog(session.WorkingDirectory, session.Title, session) { Owner = this, Tag = session.WorkingDirectory }.Show();
+            NewDiff(session.WorkingDirectory, session).Show();
         }
         catch (Exception ex)
         {

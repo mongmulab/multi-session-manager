@@ -177,7 +177,8 @@ public sealed class UiPreviewTests
         {
             Environment.SetEnvironmentVariable("MSM_LANGUAGE", lang);
             MultiSessionManager.Localization.Loc.Use(null);
-            var dialog = new DiffDialog(repo, "demo") { Left = -4000, Top = 0, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual };
+            var sent = new List<string>();
+            var dialog = new DiffDialog(repo, "demo") { CanSend = () => true, Send = t => { sent.Add(t); return Task.FromResult(true); }, Left = -4000, Top = 0, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual };
             dialog.Show();
             var deadline = DateTime.UtcNow.AddSeconds(15);
             while (DateTime.UtcNow < deadline && dialog.DiffLines.Items.Count == 0)
@@ -188,6 +189,22 @@ public sealed class UiPreviewTests
             Assert.Equal(3, dialog.FileList.Items.Count);
             Assert.NotEmpty(dialog.DiffLines.Items);
             Save((FrameworkElement)dialog.Content, 980, 560, $"diff-{lang}.png");
+
+            // 줄 메모: 줄을 골라 메모를 달고, 하나는 쓰는 중으로 둔 채 그린 뒤 보낸다.
+            void Click(System.Windows.Controls.Button b) { b.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); Pump(); }
+            var rows = dialog.DiffLines.Items.Cast<DiffDialog.Row>().ToList();
+            dialog.DiffLines.SelectedItem = rows.Last(r => r.Text.Contains("args.Length"));
+            dialog.NoteBox.Text = lang == "ko" ? "인자가 없을 때 안내 문구를 보여 주세요." : "Show a hint when there are no arguments.";
+            Click(dialog.AddNoteButton);
+            Assert.Single(dialog.NoteList.Items);
+            Assert.Contains(dialog.DiffLines.Items.Cast<DiffDialog.Row>(), r => r.Noted);
+            dialog.DiffLines.SelectedItem = dialog.DiffLines.Items.Cast<DiffDialog.Row>().First(r => r.Text.StartsWith('-'));
+            dialog.NoteBox.Text = lang == "ko" ? "이 줄을 지운 이유는?" : "Why was this removed?";
+            Pump();
+            Save((FrameworkElement)dialog.Content, 980, 560, $"diff-notes-{lang}.png");
+            Click(dialog.SendButton);
+            Assert.Contains("Program.cs:7", Assert.Single(sent));
+            Assert.Empty(dialog.NoteList.Items);
             dialog.Close();
         }
         Environment.SetEnvironmentVariable("MSM_LANGUAGE", null);
