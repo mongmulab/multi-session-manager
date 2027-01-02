@@ -6,9 +6,11 @@ import re
 import sys
 
 path, mark = sys.argv[1], sys.argv[2]
-text = open(path, encoding="utf-8").read()
+raw = open(path, encoding="utf-8", newline="").read()
+crlf = "\r\n" in raw
+text = raw.replace("\r\n", "\n")
 pattern = r"(?ms)^\[projects\.[^\]\n]*" + re.escape(mark) + r"[^\]\n]*\]\n(?:(?!^\[).*\n?)*"
 new = re.sub(pattern, "", text)
 if new != text:
-    open(path, "w", encoding="utf-8").write(new)
+    open(path, "w", encoding="utf-8", newline="").write(new.replace("\n", "\r\n") if crlf else new)
     print("Codex 신뢰 항목 정리:", len(re.findall(pattern, text)))
